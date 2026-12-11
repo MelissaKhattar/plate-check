@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e2412b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Plate check">
+<title>Plate check</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly kitchen helper, quick and honest about uncertainty
+   IDEA: a kitchen scale readout sitting under your plate
+   PICTURE: the meal photo itself, framed like a plate, with a big digital kcal display
+   COLOUR and TYPE: tomato red field, basil green support, mustard accent; Archivo numbers, DM Sans text
+   LAYOUT: one column on phones: photo, details, result, today's log */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#141110);--ink:light-dark(#1d1715,#f6efe9);--mut:light-dark(#6b605a,#b7aaa1);
+--tom:light-dark(#e2412b,#f0563f);--tomInk:#fff;--bas:light-dark(#2f6b3a,#7fc28b);--mus:#f2b705;
+--card:light-dark(#f6f2ee,#211c1a);--line:light-dark(#e6ddd6,#352d29)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "DM Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:Archivo,system-ui,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:0 max(4vw,16px)}
+header{background:var(--tom);color:var(--tomInk);padding:calc(22px + env(safe-area-inset-top)) 0 64px}
+header .wrap{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.gear{background:#ffffff26;color:#fff;border:0;border-radius:12px;min-height:44px;padding:0 14px;font:700 15px 'DM Sans',sans-serif;cursor:pointer;flex:none}
+header h1{margin:0;font-size:32px;line-height:1.05;font-weight:800}
+header p{margin:6px 0 0;opacity:.92}
+.plate{margin-top:-48px;aspect-ratio:4/3;border-radius:28px;background:var(--card);border:2px dashed var(--line);display:grid;place-items:center;overflow:hidden;position:relative;box-shadow:0 18px 40px -24px #0006}
+.plate img{width:100%;height:100%;object-fit:cover}
+.plate .empty{text-align:center;padding:20px;color:var(--mut)}
+.plate svg{width:88px;height:88px;display:block;margin:0 auto 8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.btn{appearance:none;border:0;border-radius:14px;min-height:48px;padding:0 18px;font:700 16px "DM Sans",sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1}
+.btn.pri{background:var(--tom);color:#fff}.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.go{background:var(--bas);color:light-dark(#fff,#0d1f10);width:100%;font-size:18px;min-height:56px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.chip:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
+input[type=file]{display:none}
+h2{font-size:20px;margin:28px 0 8px}
+label{display:block;font-weight:500;font-size:14px;color:var(--mut);margin:12px 0 6px}
+textarea,input[type=text],input[type=number],select{width:100%;font:16px "DM Sans",sans-serif;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+textarea{min-height:76px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 14px;min-height:44px;font:500 15px "DM Sans",sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scale{margin-top:24px;background:var(--ink);color:var(--bg);border-radius:24px;padding:20px}
+.lcd{background:#c9d8b3;color:#1b2a12;border-radius:14px;padding:14px 18px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;box-shadow:inset 0 3px 8px #0003}
+.lcd .num{font-size:clamp(44px,14vw,72px);font-weight:800;line-height:1;letter-spacing:-1px;white-space:nowrap}
+.lcd small{font:700 15px Archivo,sans-serif;white-space:nowrap}
+.macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.macros div{background:#ffffff14;border-radius:12px;padding:8px 10px}
+.macros b{display:block;font:800 20px Archivo,sans-serif}.macros span{font-size:13px;opacity:.75}
+.items{list-style:none;margin:14px 0 0;padding:0}
+.items li{display:grid;grid-template-columns:minmax(0,1fr) 92px 36px;gap:8px;align-items:center;padding:10px 0;border-top:1px solid #ffffff22}
+.items li .n{font-weight:700}.items li .p{font-size:13px;opacity:.75}
+.items input{padding:8px;text-align:right;background:#ffffff14;color:inherit;border:1px solid #ffffff33}
+.x{background:none;border:0;color:inherit;font-size:22px;min-height:44px;cursor:pointer;opacity:.7}
+.note{font-size:14px;opacity:.85;margin-top:12px}
+.q{margin-top:12px;border-top:1px solid #ffffff22;padding-top:12px}
+.q p{margin:0 0 8px;font-weight:700;font-size:15px}
+.status{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--card);font-size:15px}
+.status.err{background:light-dark(#fde7e3,#3a1712)}
+.day{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.day .btn{flex:none;width:48px;padding:0}
+.day b{font:800 18px Archivo,sans-serif;text-align:center;flex:1}
+.bar{height:14px;background:var(--card);border-radius:99px;overflow:hidden;margin:10px 0 4px;border:1px solid var(--line)}
+.bar i{display:block;height:100%;background:var(--bas);border-radius:99px;transition:width .4s}
+.bar.over i{background:var(--tom)}
+.tot{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);gap:10px;flex-wrap:wrap}
+.log{list-style:none;padding:0;margin:12px 0 0}
+.log li{display:grid;grid-template-columns:56px minmax(0,1fr) auto 36px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.log img,.log .ph{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--card)}
+.log .k{font:800 18px Archivo,sans-serif;white-space:nowrap}
+.log .m{font-size:13px;color:var(--mut)}
+.fine{font-size:13px;color:var(--mut);margin:28px 0 40px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+
+dialog{border:0;border-radius:20px;padding:0;max-width:520px;width:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0008}
+dialog form{padding:20px}
+dialog h2{margin-top:0}
+.key{font-family:ui-monospace,monospace}
+.setup{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:18px}
+.setup p{margin:0 0 10px}
+a{color:var(--tom)}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div><h1>Plate check</h1><p>Snap your meal, get an honest calorie estimate.</p></div><button class="gear" id="openSettings" type="button">Settings</button></div></header>
+<main class="wrap">
+  <div class="plate" id="plate"><div class="empty" id="empty">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="52" r="40" fill="var(--line)"/><circle cx="50" cy="52" r="28" fill="var(--bg)"/><circle cx="42" cy="48" r="8" fill="var(--bas)"/><circle cx="58" cy="56" r="9" fill="var(--tom)"/><circle cx="54" cy="42" r="5" fill="var(--mus)"/></svg>
+    No photo yet</div><img id="photo" alt="Your meal" hidden></div>
+  <div class="row">
+    <button class="btn pri" id="camBtn" type="button">Take photo</button>
+    <button class="btn sec" id="libBtn" type="button">Choose photo</button>
+  </div>
+  <input type="file" id="cam" accept="image/*" capture="environment">
+  <input type="file" id="lib" accept="image/*">
+
+  <div class="setup" id="setup" hidden>
+    <p><b>One-time setup:</b> add your Claude API key so the app can analyse photos.</p>
+    <button class="btn pri" id="setupBtn" type="button" style="width:100%">Add API key</button>
+  </div>
+
+  <h2>Help it be more accurate <span style="font:400 14px 'DM Sans';color:var(--mut)">optional</span></h2>
+  <label>Meal</label>
+  <div class="chips" data-group="meal"><button class="chip" type="button">Breakfast</button><button class="chip" type="button">Lunch</button><button class="chip" type="button">Dinner</button><button class="chip" type="button">Snack</button></div>
+  <label>How much of it did you eat?</label>
+  <div class="chips" data-group="eaten"><button class="chip" type="button">All of it</button><button class="chip" type="button">About half</button><button class="chip" type="button">A few bites</button></div>
+  <label for="notes">Anything the photo can't show</label>
+  <textarea id="notes" placeholder="e.g. cooked in butter, large plate, 2 tbsp olive oil dressing, whole milk in the coffee"></textarea>
+  <div class="row"><button class="btn go" id="go" type="button" disabled>Estimate calories</button></div>
+  <div class="status" id="status" hidden></div>
+
+  <section class="scale" id="result" hidden aria-live="polite">
+    <div class="lcd"><span class="num" id="kcal">0</span><small id="range">kcal</small></div>
+    <div class="macros"><div><b id="pro">0 g</b><span>Protein</span></div><div><b id="carb">0 g</b><span>Carbs</span></div><div><b id="fat">0 g</b><span>Fat</span></div></div>
+    <ul class="items" id="items"></ul>
+    <p class="note" id="rnote"></p>
+    <div class="q" id="qs" hidden><p>Answer any of these and re-estimate for a tighter number</p><div id="qlist"></div>
+      <div class="row"><button class="btn sec" id="redo" type="button">Re-estimate</button></div></div>
+    <div class="row"><button class="btn pri" id="save" type="button">Add to my day</button></div>
+  </section>
+
+  <h2>My day</h2>
+  <div class="day"><button class="btn sec" id="prev" type="button" aria-label="Previous day">&lsaquo;</button><b id="dayLbl">Today</b><button class="btn sec" id="next" type="button" aria-label="Next day">&rsaquo;</button></div>
+  <div class="bar" id="bar"><i id="barI" style="width:0"></i></div>
+  <div class="tot"><span id="dayTot">0 kcal</span><span id="goalLbl"></span></div>
+  <div class="status" id="logMsg">Nothing logged for this day yet.</div>
+  <ul class="log" id="log"></ul>
+  <p class="fine">Estimates come from Claude looking at the photo. They are usually within about 20 to 30% and are least reliable for oils, sauces and drinks, so treat them as a guide, not a measurement. Your log and API key stay on this phone only.</p>
+</main>
+
+<dialog id="settings"><form method="dialog" id="setForm">
+  <h2>Settings</h2>
+  <label for="apiKey">Claude API key</label>
+  <input type="text" id="apiKey" class="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
+  <p style="font-size:13px;color:var(--mut);margin:6px 0 0">Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. It is saved only on this phone and sent only to Anthropic.</p>
+  <label for="goal">Daily calorie goal</label>
+  <input type="number" id="goal" inputmode="numeric" min="800" max="6000" step="50">
+  <div class="row"><button class="btn sec" value="cancel" type="submit">Cancel</button><button class="btn pri" id="saveSettings" value="ok" type="submit">Save</button></div>
+</form></dialog>
+<script src="app.js"></script>
+</body>
+</html>
