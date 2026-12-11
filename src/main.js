@@ -207,6 +207,7 @@ function renderLog() {
     return el("li", {}, [pic, el("div", {}, [t, el("div", { className: "m", textContent: (m.meal ? m.meal + " · " : "") + time })]), el("span", { className: "k", textContent: r0(m.kcal) }), x]);
   }));
   $("logMsg").hidden = !!list.length;
+  backupInfo();
 }
 $("prev").addEventListener("click", () => { cur.setDate(cur.getDate() - 1); renderLog(); });
 $("next").addEventListener("click", () => { cur.setDate(cur.getDate() + 1); renderLog(); });
@@ -232,6 +233,58 @@ $("save").addEventListener("click", () => {
   blob = null; b64 = ""; est = null; answers = {}; $("notes").value = "";
   $("photo").hidden = true; $("empty").hidden = false; $("result").hidden = true; $("go").disabled = true;
   renderLog();
+});
+
+
+// ---------- keep data safe: ask the browser not to evict, backup and restore
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+function backupInfo() {
+  const last = store.get("pc-lastBackup", 0);
+  $("bkInfo").textContent = meals.length + " meals saved on this phone. " +
+    (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
+  $("bkNudge").hidden = !(meals.length >= 3 && Date.now() - last > 7 * 864e5);
+}
+async function backup() {
+  const data = JSON.stringify({ app: "plate-check", version: 1, exported: new Date().toISOString(), goal, meals });
+  const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
+  const file = new File([data], name, { type: "application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Plate check backup" });
+    } else {
+      const a = el("a", { href: URL.createObjectURL(file), download: name });
+      document.body.append(a); a.click(); a.remove();
+    }
+    store.set("pc-lastBackup", Date.now());
+  } catch (e) {
+    if (e && e.name === "AbortError") return; // person closed the share sheet
+    backupInfo(); $("bkInfo").textContent += " Could not save the backup: " + ((e && e.message) || "unknown error");
+    return;
+  }
+  backupInfo();
+}
+$("backupBtn").addEventListener("click", backup);
+$("nudgeBtn").addEventListener("click", backup);
+$("restoreBtn").addEventListener("click", () => $("restoreFile").click());
+$("restoreFile").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (d.app !== "plate-check" || !Array.isArray(d.meals)) throw new Error("This is not a Plate check backup file.");
+    const have = new Set(meals.map((m) => m.id));
+    const clean = d.meals.filter((m) => m && typeof m.id === "string" && !have.has(m.id) && typeof m.day === "string").map((m) => ({
+      id: m.id, title: String(m.title || "Meal").slice(0, 80), meal: String(m.meal || ""), kcal: r0(m.kcal),
+      protein_g: r0(m.protein_g), carbs_g: r0(m.carbs_g), fat_g: r0(m.fat_g),
+      items: Array.isArray(m.items) ? m.items.slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), kcal: r0(i.kcal) })) : [],
+      thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.thumb || "") ? m.thumb : "", day: m.day.slice(0, 10), at: Number(m.at) || Date.now(),
+    }));
+    meals = meals.concat(clean);
+    if (!store.set("pc-meals", meals)) { meals.forEach((m) => { m.thumb = ""; }); store.set("pc-meals", meals); }
+    if (r0(d.goal) >= 500) { goal = r0(d.goal); store.set("pc-goal", goal); $("goal").value = goal; }
+    refreshSetup(); renderLog();
+    $("bkInfo").textContent = "Restored " + clean.length + " meals" + (d.meals.length > clean.length ? " (" + (d.meals.length - clean.length) + " were already here)." : ".");
+  } catch (err) { $("bkInfo").textContent = "Could not restore: " + (err.message || "the file could not be read."); }
 });
 
 refreshSetup();
