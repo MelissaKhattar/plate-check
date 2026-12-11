@@ -14,6 +14,10 @@ const store = {
 let apiKey = store.get("pc-key", "");
 let goal = store.get("pc-goal", 2000);
 let meals = store.get("pc-meals", []);
+// keep storage small: drop meal thumbnails older than 60 days (the log entry itself stays)
+{ const cut = Date.now() - 60 * 864e5; let changed = false;
+  meals.forEach((m) => { if (m.thumb && m.at < cut) { m.thumb = ""; changed = true; } });
+  if (changed) store.set("pc-meals", meals); }
 
 let blob = null, b64 = "", thumb = "", est = null, answers = {}, cur = new Date();
 const choice = { meal: "", eaten: "" };
@@ -241,7 +245,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 
 function backupInfo() {
   const last = store.get("pc-lastBackup", 0);
-  $("bkInfo").textContent = meals.length + " meals saved on this phone. " +
+  let kb = 0; try { kb = Math.round((localStorage.getItem("pc-meals") || "").length / 1024); } catch {}
+  $("bkInfo").textContent = meals.length + " meals saved on this phone, using " + (kb < 1024 ? kb + " KB" : (kb / 1024).toFixed(1) + " MB") + ". " +
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
   $("bkNudge").hidden = !(meals.length >= 3 && Date.now() - last > 7 * 864e5);
 }
