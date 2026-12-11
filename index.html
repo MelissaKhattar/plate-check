@@ -92,6 +92,14 @@ dialog h2{margin-top:0}
 .setup{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:18px}
 .setup p{margin:0 0 10px}
 a{color:var(--tom)}
+.preq{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;flex-wrap:wrap}
+.preq span{flex:1 1 180px;font-size:15px}
+.preq .btn{flex:none;min-height:44px;font-size:15px;background:#ffffff1f;color:inherit;border:1px solid #ffffff44}
+.extras{display:flex;gap:8px;flex-wrap:wrap}
+.extras figure{margin:0;position:relative}
+.extras img{width:64px;height:64px;object-fit:cover;border-radius:10px;display:block}
+.extras figcaption{font-size:11px;opacity:.75;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.extras button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:var(--tom);color:#fff;cursor:pointer;line-height:1}
 </style>
 </head>
 <body>
@@ -127,8 +135,12 @@ a{color:var(--tom)}
     <div class="macros"><div><b id="pro">0 g</b><span>Protein</span></div><div><b id="carb">0 g</b><span>Carbs</span></div><div><b id="fat">0 g</b><span>Fat</span></div></div>
     <ul class="items" id="items"></ul>
     <p class="note" id="rnote"></p>
-    <div class="q" id="qs" hidden><p>Answer any of these and re-estimate for a tighter number</p><div id="qlist"></div>
+    <div class="q" id="qs" hidden><p>Answer any of these and re-estimate for a tighter number</p><div id="qlist"></div></div>
+    <div class="q" id="ps" hidden><p>A photo would help</p><div id="plist"></div></div>
+    <div class="q"><div id="extras" class="extras"></div>
+      <div class="row"><button class="btn sec" id="addPack" type="button">+ Photo of packaging or label</button></div>
       <div class="row"><button class="btn sec" id="redo" type="button">Re-estimate</button></div></div>
+    <input type="file" id="packFile" accept="image/*" capture="environment">
     <div class="row"><button class="btn pri" id="save" type="button">Add to my day</button></div>
   </section>
 

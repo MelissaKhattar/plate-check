@@ -20,6 +20,8 @@ let meals = store.get("pc-meals", []);
   if (changed) store.set("pc-meals", meals); }
 
 let blob = null, b64 = "", thumb = "", est = null, answers = {}, cur = new Date();
+let extras = []; // [{label, b64, url}] extra photos such as packaging or labels
+let pendingLabel = "";
 const choice = { meal: "", eaten: "" };
 
 // ---------- chips
@@ -67,7 +69,7 @@ async function onFile(e) {
     b64 = url.split(",")[1]; blob = true;
     $("photo").src = url; $("photo").hidden = false; $("empty").hidden = true;
     thumb = await shrink(f, 160, 0.6);
-    est = null; answers = {}; $("result").hidden = true; $("go").disabled = false; status("");
+    est = null; answers = {}; extras = []; renderExtras(); $("result").hidden = true; $("go").disabled = false; status("");
   } catch { status("That photo could not be read. Try a JPEG or PNG.", true); }
 }
 $("cam").addEventListener("change", onFile);
@@ -79,7 +81,7 @@ $("libBtn").addEventListener("click", () => $("lib").click());
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions"],
+  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests"],
   properties: {
     title: { type: "string" },
     items: {
@@ -98,6 +100,7 @@ const SCHEMA = {
     confidence: { type: "string", enum: ["low", "medium", "high"] },
     notes: { type: "string" },
     questions: { type: "array", items: { type: "string" } },
+    photo_requests: { type: "array", items: { type: "string" } },
   },
 };
 
@@ -110,7 +113,9 @@ function prompt() {
   return `Estimate the calories of the meal in this photo.
 Identify each distinct food or drink. Judge portions from visual cues (a dinner plate is about 26 cm, cutlery, hands, packaging). Include likely hidden calories such as cooking oil, butter, dressings and sugar, and mention those assumptions in notes. Use standard nutrition database values.
 ${extra.length ? "Extra information from the person:\n" + extra.join("\n") : "No extra information was given."}
-low_kcal and high_kcal are a realistic range for the whole meal. questions: up to 3 short questions whose answers would most change the estimate (empty if none). If the photo shows no food, return no items and explain in notes.`;
+low_kcal and high_kcal are a realistic range for the whole meal. questions: up to 3 short questions whose answers would most change the estimate (empty if none).
+photo_requests: when an item looks packaged or branded (a yogurt pot, a snack bar, a drink bottle, a ready meal, a cereal box) and a photo of its nutrition label or packaging would clearly raise confidence, ask for it, e.g. "Nutrition label on the yogurt pot". At most 2, empty if not useful, and never ask again for a photo already provided.
+${extras.length ? "Extra photos provided after the meal photo, in order: " + extras.map((x, i) => (i + 2) + ") " + x.label).join("; ") + ". Use any nutrition labels in them (per-100 g or per-serving values) in preference to estimates." : ""} If the photo shows no food, return no items and explain in notes.`;
 }
 
 async function estimate() {
@@ -130,6 +135,7 @@ async function estimate() {
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } },
+          ...extras.map((x) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: x.b64 } })),
           { type: "text", text: prompt() },
         ],
       }],
@@ -179,6 +185,14 @@ function render() {
   $("rnote").textContent = est.notes || "";
   const qs = Array.isArray(est.questions) ? est.questions.slice(0, 3).map(String) : [];
   $("qs").hidden = !qs.length;
+  const have = new Set(extras.map((x) => x.label));
+  const prs = Array.isArray(est.photo_requests) ? est.photo_requests.slice(0, 2).map(String).filter((r) => !have.has(r)) : [];
+  $("ps").hidden = !prs.length;
+  $("plist").replaceChildren(...prs.map((r) => {
+    const b = el("button", { className: "btn", type: "button", textContent: "Take photo" });
+    b.addEventListener("click", () => { pendingLabel = r; $("packFile").click(); });
+    return el("div", { className: "preq" }, [el("span", { textContent: r }), b]);
+  }));
   $("qlist").replaceChildren(...qs.flatMap((q, n) => {
     const lab = el("label", { htmlFor: "q" + n, textContent: q }); lab.style.cssText = "color:inherit;opacity:.85";
     const inp = el("input", { type: "text", id: "q" + n, value: answers[q] || "" });
@@ -187,6 +201,27 @@ function render() {
     return [lab, inp];
   }));
 }
+
+// ---------- extra photos (packaging, labels)
+function renderExtras() {
+  $("extras").replaceChildren(...extras.map((x, n) => {
+    const del = el("button", { type: "button", textContent: "×" });
+    del.setAttribute("aria-label", "Remove photo: " + x.label);
+    del.addEventListener("click", () => { extras.splice(n, 1); renderExtras(); render(); });
+    return el("figure", {}, [el("img", { src: x.url, alt: x.label }), el("figcaption", { textContent: x.label }), del]);
+  }));
+}
+$("addPack").addEventListener("click", () => { pendingLabel = "Packaging or nutrition label"; $("packFile").click(); });
+$("packFile").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (extras.length >= 4) { status("You can add up to 4 extra photos.", true); return; }
+  try {
+    const url = await shrink(f, 1400, 0.85); // labels need detail to be readable
+    extras.push({ label: pendingLabel || "Packaging or nutrition label", b64: url.split(",")[1], url });
+    renderExtras(); render();
+    status("Photo added. Tap Re-estimate to use it.");
+  } catch { status("That photo could not be read. Try again.", true); }
+});
 
 // ---------- daily log
 function dayLabel() {
@@ -234,7 +269,7 @@ $("save").addEventListener("click", () => {
   }
   status("Added to today.");
   cur = new Date();
-  blob = null; b64 = ""; est = null; answers = {}; $("notes").value = "";
+  blob = null; b64 = ""; est = null; answers = {}; extras = []; renderExtras(); $("notes").value = "";
   $("photo").hidden = true; $("empty").hidden = false; $("result").hidden = true; $("go").disabled = true;
   renderLog();
 });
