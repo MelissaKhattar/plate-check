@@ -16,6 +16,7 @@ let apiKey = store.get("pc-key", "");
 let profile = store.get("pc-profile", {});
 let goalOverride = store.get("pc-goalOverride", store.get("pc-goal", 2000) !== 2000 ? store.get("pc-goal", 0) : 0);
 let meals = store.get("pc-meals", []);
+let burned = store.get("pc-burn", {}); // { "YYYY-MM-DD": active kcal from a watch }
 { // keep storage small: drop meal thumbnails older than 60 days
   const cut = Date.now() - 60 * 864e5; let changed = false;
   meals.forEach((m) => { if (m.thumb && m.at < cut) { m.thumb = ""; changed = true; } });
@@ -50,9 +51,24 @@ function plan(p = profile) {
     const diff = goal === "lose" ? w - tw : tw - w;
     if (diff > 0 && realPace > 0) weeks = Math.ceil(diff / realPace);
   }
-  return { bmr: Math.round(bmr), tdee: Math.round(tdee), kcal, protein, fat, carbs, clamped, floor, weeks, goal, pace, w, tw };
+  return { bmr: Math.round(bmr), tdee: Math.round(tdee), daily: Math.round(daily), kcal, protein, fat, carbs, clamped, floor, weeks, goal, pace, w, tw };
 }
-const target = () => { const p = plan(); return goalOverride >= 1000 ? goalOverride : p ? p.kcal : 2000; };
+// Daily target. With watch calories for that day, the profile's activity level is swapped for the
+// real number: resting energy + 10% for digesting food + 80% of the watch's active calories
+// (watches tend to overestimate), then the same deficit or surplus as the plan.
+const ACTIVE_SHARE = 0.8;
+function dayTarget(k = dayKey(new Date())) {
+  const p = plan();
+  if (goalOverride >= 1000) return { kcal: goalOverride, src: "own" };
+  if (!p) return { kcal: 2000, src: "default" };
+  const a = +burned[k];
+  if (!(a >= 0 && burned[k] !== undefined && burned[k] !== "")) return { kcal: p.kcal, src: "plan" };
+  const base = p.bmr * 1.1, adj = p.goal === "lose" ? -p.daily : p.goal === "gain" ? p.daily : 0;
+  let kcal = Math.max(p.floor, base + a * ACTIVE_SHARE + adj);
+  kcal = Math.round(kcal / 10) * 10;
+  return { kcal, src: "watch", base: Math.round(base), active: Math.round(a * ACTIVE_SHARE), adj: Math.round(adj) };
+}
+const target = (k) => dayTarget(k).kcal;
 const proteinTarget = () => { const p = plan(); return p ? p.protein : 0; };
 
 // ---------- tabs
@@ -168,7 +184,7 @@ ${extra.length ? "Extra information from the person:\n" + extra.join("\n") : "No
 ${extras.length ? "Extra photos after the meal photo, in order: " + extras.map((x, i) => i + 2 + ") " + x.label).join("; ") + ". Use any nutrition labels in them (per 100 g or per serving) in preference to estimates." : ""}
 low_kcal and high_kcal are a realistic range for the whole meal. questions: up to 3 short questions whose answers would most change the estimate (empty if none).
 photo_requests: when an item looks packaged or branded (yogurt pot, snack bar, drink, ready meal, cereal box) and a photo of its nutrition label or packaging would clearly raise confidence, ask for it, e.g. "Nutrition label on the yogurt pot". At most 2, empty if not useful, never one already provided.
-tip: one or two friendly, concrete sentences on how this meal fits the person's goal today, e.g. a simple swap, what to add for protein, or what the rest of the day could look like. ${profileLine()} Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
+tip: one or two friendly, concrete sentences on how this meal fits the person's goal today, e.g. a simple swap, what to add for protein, or what the rest of the day could look like. ${profileLine()} Today's target: ${target()} kcal${burned[dayKey(new Date())] !== undefined ? " (includes exercise from their watch)" : ""}. Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
 If the photo shows no food, return no items and explain in notes.`;
 }
 
@@ -284,7 +300,7 @@ function week() {
   for (let i = 6; i >= 0; i--) { const d = new Date(cur); d.setDate(d.getDate() - i); out.push({ d, ...dayTotals(dayKey(d)) }); }
   return out;
 }
-function tips(t, goal, wk) {
+function tips(t, goal, wk) { // goal is reassigned for the weekly comparison
   const list = [], p = plan(), pt = proteinTarget(), isToday = dayKey(cur) === dayKey(new Date()), h = new Date().getHours();
   if (!p && !goalOverride) list.push(["", "Set up your profile to get a calorie target made for you and your goal."]);
   if (t.n === 0) { if (isToday) list.push(["", "Log your first meal of the day to see how you're doing."]); return list; }
@@ -300,7 +316,9 @@ function tips(t, goal, wk) {
   const logged = wk.filter((d) => d.n > 0);
   if (logged.length >= 3 && p && p.goal !== "keep") {
     const avg = Math.round(logged.reduce((a, d) => a + d.k, 0) / logged.length);
-    const perWeek = ((p.tdee - avg) * 7) / 7700;
+    goal = Math.round(logged.reduce((a, d) => a + target(dayKey(d.d)), 0) / logged.length);
+    const burnAvg = Math.round(logged.reduce((a, d) => { const t2 = dayTarget(dayKey(d.d)); return a + (t2.src === "watch" ? t2.base + t2.active : p.tdee); }, 0) / logged.length);
+    const perWeek = ((burnAvg - avg) * 7) / 7700;
     if (p.goal === "lose") {
       if (avg > goal + 150) list.push(["warn", `Your average is ${avg} kcal a day, ${avg - goal} above target. At this pace you'd lose about ${Math.max(0, perWeek).toFixed(2)} kg a week instead of ${p.pace}.`]);
       else list.push(["good", `Your average is ${avg} kcal a day, on track for about ${Math.max(0, perWeek).toFixed(2)} kg a week.`]);
@@ -312,7 +330,8 @@ function tips(t, goal, wk) {
 function renderDay() {
   $("dayLbl").textContent = dayLabel();
   $("next").disabled = dayKey(cur) >= dayKey(new Date());
-  const k = dayKey(cur), t = dayTotals(k), goal = target(), p = plan();
+  const k = dayKey(cur), t = dayTotals(k), dt = dayTarget(k), goal = dt.kcal, p = plan();
+  renderBurn(k, dt);
   const C = 2 * Math.PI * 52, frac = Math.min(1, t.k / goal), over = t.k > goal;
   $("ringArc").setAttribute("stroke-dasharray", `${(C * frac).toFixed(1)} ${C.toFixed(1)}`);
   $("ringArc").setAttribute("stroke", over ? "#e8664f" : "#2f9e6a");
@@ -340,14 +359,14 @@ function renderDay() {
   const max = Math.max(goal * 1.25, ...wk.map((d) => d.k));
   const line = el("div", { className: "t" }); line.style.bottom = `calc((100% - 22px) * ${goal / max} + 22px)`;
   $("week").replaceChildren(line, ...wk.map((d) => {
-    const b = el("div", { className: "b" + (d.n === 0 ? " none" : d.k > goal * 1.1 ? " over" : "") });
+    const b = el("div", { className: "b" + (d.n === 0 ? " none" : d.k > target(dayKey(d.d)) * 1.1 ? " over" : "") });
     b.style.height = `calc((100% - 22px) * ${d.n ? Math.max(0.02, d.k / max) : 0.02})`;
     b.title = d.n ? d.k + " kcal" : "Nothing logged";
     return el("div", { className: "col" }, [b, el("span", { className: "d", textContent: d.d.toLocaleDateString(undefined, { weekday: "narrow" }) })]);
   }));
   const logged = wk.filter((d) => d.n > 0);
   const avg = logged.length ? Math.round(logged.reduce((a, d) => a + d.k, 0) / logged.length) : 0;
-  const onT = logged.filter((d) => Math.abs(d.k - goal) <= goal * 0.1).length;
+  const onT = logged.filter((d) => { const g = target(dayKey(d.d)); return Math.abs(d.k - g) <= g * 0.1; }).length;
   const avgP = logged.length ? Math.round(logged.reduce((a, d) => a + d.p, 0) / logged.length) : 0;
   $("wstats").replaceChildren(
     el("div", {}, [el("b", { textContent: avg || "–" }), el("span", { textContent: "avg kcal a day" })]),
@@ -355,6 +374,22 @@ function renderDay() {
     el("div", {}, [el("b", { textContent: avgP ? avgP + " g" : "–" }), el("span", { textContent: "avg protein" })]),
   );
 }
+function renderBurn(k, dt) {
+  const inp = $("burnIn");
+  if (document.activeElement !== inp) inp.value = burned[k] ?? "";
+  const p = plan();
+  let msg = "";
+  if (goalOverride >= 1000) msg = "You set your own fixed target in Profile, so this number isn't used. Clear that field to let your target follow your activity.";
+  else if (!p) msg = "Fill in your profile to let your target follow your activity.";
+  else if (dt.src === "watch") msg = `Target ${dt.kcal} kcal: ${dt.base} for resting and digesting + ${dt.active} from activity (80% of your watch's number, since watches tend to overestimate)${dt.adj ? ` ${dt.adj < 0 ? "−" : "+"} ${Math.abs(dt.adj)} for your goal` : ""}${dt.kcal === p.floor && p.goal === "lose" ? ", held at the safe minimum" : ""}. Your activity level from Profile is not used for this day, so nothing is counted twice.`;
+  else msg = `No watch number yet, so your target is the ${p.kcal} kcal from your profile. Enter Garmin's active calories, ideally in the evening, to make it exact.`;
+  $("burnWhy").textContent = msg;
+}
+$("burnIn").addEventListener("change", () => {
+  const k = dayKey(cur), v = $("burnIn").value.trim(), n = r0(v);
+  if (v === "" ) delete burned[k]; else if (n >= 0 && n <= 6000) burned[k] = n; else return;
+  store.set("pc-burn", burned); renderDay(); header();
+});
 $("prev").addEventListener("click", () => { cur.setDate(cur.getDate() - 1); $("aiOut").replaceChildren(); renderDay(); });
 $("next").addEventListener("click", () => { cur.setDate(cur.getDate() + 1); $("aiOut").replaceChildren(); renderDay(); });
 
@@ -367,7 +402,7 @@ $("aiBtn").addEventListener("click", async () => {
   try {
     const v = await ask([{ type: "text", text: `Give this person short, encouraging, practical advice about their eating.
 ${profileLine()}
-Day reviewed: ${dayLabel()} (${k}), local time now ${hm(Date.now())}.
+Day reviewed: ${dayLabel()} (${k}), local time now ${hm(Date.now())}. Target that day: ${target(k)} kcal${burned[k] !== undefined ? ` (adjusted for ${burned[k]} active kcal from their watch)` : ""}.
 Meals logged that day: ${list.length ? list.map((m) => `${m.meal || "Meal"} at ${hm(m.at)}: ${m.title}, ${r0(m.kcal)} kcal, ${r0(m.protein_g)} g protein, ${r0(m.carbs_g)} g carbs, ${r0(m.fat_g)} g fat`).join("; ") : "none"}.
 Last 7 days (kcal): ${wk.map((d) => dayKey(d.d) + " " + (d.n ? d.k : "not logged")).join(", ")}.
 Return a one-sentence summary and 2 to 4 tips. Each tip is one or two sentences, concrete (foods, portions, timing), kind, and tied to their goal. If it's still early in the day, suggest what the rest of the day could look like.` }],
@@ -422,7 +457,7 @@ function backupInfo() {
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
 }
 async function backup() {
-  const data = JSON.stringify({ app: "plate-check", version: 2, exported: new Date().toISOString(), profile, goalOverride, meals });
+  const data = JSON.stringify({ app: "plate-check", version: 3, exported: new Date().toISOString(), profile, goalOverride, burned, meals });
   const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
   const file = new File([data], name, { type: "application/json" });
   try {
@@ -457,6 +492,7 @@ $("restoreFile").addEventListener("change", async (e) => {
       profile = { ...p, ...Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== "" && v != null)) };
       store.set("pc-profile", profile);
     }
+    if (d.burned && typeof d.burned === "object") { for (const [k, v] of Object.entries(d.burned)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(+v) && burned[k] === undefined) burned[k] = r0(v); store.set("pc-burn", burned); }
     const g = r0(d.goalOverride || (d.goal !== 2000 ? d.goal : 0));
     if (g >= 1000 && !goalOverride) { goalOverride = g; store.set("pc-goalOverride", goalOverride); }
     syncProfileUI(); renderPlan(); header(); backupInfo();
