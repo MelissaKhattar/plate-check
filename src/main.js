@@ -384,6 +384,15 @@ function renderBurn(k, dt) {
   else if (dt.src === "watch") msg = `Target ${dt.kcal} kcal: ${dt.base} for resting and digesting + ${dt.active} from activity (80% of your watch's number, since watches tend to overestimate)${dt.adj ? ` ${dt.adj < 0 ? "−" : "+"} ${Math.abs(dt.adj)} for your goal` : ""}${dt.kcal === p.floor && p.goal === "lose" ? ", held at the safe minimum" : ""}. Your activity level from Profile is not used for this day, so nothing is counted twice.`;
   else msg = `No watch number yet, so your target is the ${p.kcal} kcal from your profile. Enter Garmin's active calories, ideally in the evening, to make it exact.`;
   $("burnWhy").textContent = msg;
+  // day balance: what was eaten against an estimate of what was burned
+  const bal = $("burnBal"), t = dayTotals(k);
+  bal.hidden = !(p && dt.src === "watch" && t.n > 0);
+  if (!bal.hidden) {
+    const out = dt.base + dt.active, diff = out - t.k;
+    bal.className = "tip " + (p.goal === "gain" ? (diff < 0 ? "good" : "") : diff > 0 ? "good" : "warn");
+    bal.replaceChildren(el("div", { textContent: `${dayKey(new Date()) === k ? "So far today" : "That day"}: eaten ${t.k} kcal, burned about ${out} kcal. ` +
+      (diff >= 0 ? `A deficit of ${diff} kcal, about ${Math.round(diff / 7.7)} g of body fat.` : `A surplus of ${-diff} kcal, about ${Math.round(-diff / 7.7)} g of body weight.`) }));
+  }
 }
 $("burnIn").addEventListener("change", () => {
   const k = dayKey(cur), v = $("burnIn").value.trim(), n = r0(v);
