@@ -170,7 +170,7 @@ const MEAL_SCHEMA = {
     questions: { type: "array", items: { type: "string" } },
     photo_requests: { type: "array", items: { type: "string" } },
     verdict: { type: "string", enum: ["great", "good", "okay", "could be better"] },
-    score: { type: "integer", minimum: 1, maximum: 10 },
+    score: { type: "integer" },
     positives: { type: "array", items: { type: "string" } },
     improvements: { type: "array", items: { type: "string" } },
     swap: { type: "string" },
