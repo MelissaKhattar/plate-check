@@ -99,24 +99,38 @@ document.querySelectorAll(".chips[data-group]").forEach((g) => {
 });
 
 // ---------- photo
-async function shrink(file, max, q) {
-  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
-  let w, h, src;
-  if (bmp) { w = bmp.width; h = bmp.height; src = bmp; }
-  else { const im = new Image(); im.src = URL.createObjectURL(file); await im.decode(); w = im.naturalWidth; h = im.naturalHeight; src = im; }
-  const k = Math.min(1, max / Math.max(w, h));
-  const c = document.createElement("canvas"); c.width = r0(w * k); c.height = r0(h * k);
-  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", q);
+// Phone photos are 12 to 50 megapixels: decoding one at full size takes 50 to 200 MB of memory,
+// which can make the phone kill the page. Decode straight to a small size, once, and free it.
+async function decodeSmall(file, max) {
+  let bmp = null;
+  try {
+    // decode a 1:1 tiny copy to learn the aspect ratio cheaply, then the real one at the right size
+    const tiny = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: 64, resizeQuality: "low" });
+    const ratio = tiny.height / tiny.width; tiny.close();
+    const w = ratio > 1 ? Math.round(max / ratio) : max, h = Math.round(w * ratio);
+    bmp = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+  } catch { bmp = null; }
+  if (bmp) return { src: bmp, w: bmp.width, h: bmp.height, free: () => bmp.close() };
+  const url = URL.createObjectURL(file), im = new Image(); im.src = url; await im.decode();
+  return { src: im, w: im.naturalWidth, h: im.naturalHeight, free: () => { URL.revokeObjectURL(url); im.src = ""; } };
 }
+function toJpeg(img, max, q) {
+  const k = Math.min(1, max / Math.max(img.w, img.h));
+  const c = document.createElement("canvas"); c.width = Math.max(1, r0(img.w * k)); c.height = Math.max(1, r0(img.h * k));
+  c.getContext("2d").drawImage(img.src, 0, 0, c.width, c.height);
+  const out = c.toDataURL("image/jpeg", q);
+  c.width = c.height = 0; // free the canvas memory now
+  return out;
+}
+async function shrink(file, max, q) { const img = await decodeSmall(file, max); try { return toJpeg(img, max, q); } finally { img.free(); } }
 async function onFile(e) {
   const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
   status("Preparing photo…");
   try {
-    const url = await shrink(f, 1280, 0.85);
-    b64 = url.split(",")[1];
-    $("photo").src = url; $("photo").hidden = false; $("empty").hidden = true;
-    thumb = await shrink(f, 160, 0.6);
+    const img = await decodeSmall(f, 1280);
+    try { const url = toJpeg(img, 1280, 0.85); b64 = url.split(",")[1]; $("photo").src = url; thumb = toJpeg(img, 160, 0.6); }
+    finally { img.free(); }
+    $("photo").hidden = false; $("empty").hidden = true;
     est = null; answers = {}; extras = []; renderExtras(); $("result").hidden = true; $("go").disabled = false; status("");
   } catch { status("That photo could not be read. Try a JPEG or PNG.", true); }
 }
