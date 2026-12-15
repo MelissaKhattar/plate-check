@@ -1,0 +1,219 @@
+// Meal planner: pick what you feel like, get dish ideas, open a full recipe
+// with nutrition, a grocery list and step-by-step cooking.
+export function initPlanner(d) {
+  const { $, el, r0, ask, friendlyError, profileLine, remainingToday, store, logServing, show } = d;
+
+  const sel = { meal: "", time: "", cuisine: "Any", diet: new Set(), fit: false };
+  let servings = 2, ideas = [], current = null, curServings = 2, cookIdx = 0;
+  let saved = store.get("pc-recipes", []);
+  const imgCache = {};
+
+  // ---------- choices
+  const hr = new Date().getHours();
+  sel.meal = hr < 10 ? "Breakfast" : hr < 14 ? "Lunch" : hr < 17 ? "Snack" : "Dinner";
+  sel.time = "30 min";
+  document.querySelectorAll("#v-plan .chips[data-pl]").forEach((g) => {
+    const key = g.dataset.pl, multi = key === "diet";
+    const sync = () => g.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", multi ? sel.diet.has(c.textContent) : key === "fit" ? sel.fit : sel[key] === c.textContent));
+    g.addEventListener("click", (e) => {
+      const c = e.target.closest(".chip"); if (!c) return;
+      if (multi) { sel.diet.has(c.textContent) ? sel.diet.delete(c.textContent) : sel.diet.add(c.textContent); }
+      else if (key === "fit") sel.fit = !sel.fit;
+      else sel[key] = sel[key] === c.textContent && key !== "cuisine" ? "" : c.textContent;
+      sync();
+    });
+    sync();
+  });
+  const servTxt = () => { $("plServ").textContent = servings + (servings === 1 ? " person" : " people"); };
+  $("plMinus").addEventListener("click", () => { servings = Math.max(1, servings - 1); servTxt(); });
+  $("plPlus").addEventListener("click", () => { servings = Math.min(8, servings + 1); servTxt(); });
+  servTxt();
+
+  // ---------- pictures: a photo of the dish type from Wikipedia, or a drawn plate
+  async function photo(query) {
+    if (!query) return "";
+    if (imgCache[query] !== undefined) return imgCache[query];
+    try {
+      const u = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=640&gsrsearch=" + encodeURIComponent(query);
+      const j = await (await fetch(u)).json();
+      const pages = Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index);
+      const hit = pages.find((p) => p.thumbnail && /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail.source) && !/\.svg/i.test(p.thumbnail.source));
+      imgCache[query] = hit ? hit.thumbnail.source : "";
+    } catch { imgCache[query] = ""; }
+    return imgCache[query];
+  }
+  function picture(query, cls) {
+    const box = el("div", { className: "pic " + (cls || "") });
+    box.innerHTML = '<svg viewBox="0 0 100 70" aria-hidden="true"><rect width="100" height="70" fill="#e3f4ea"/><circle cx="50" cy="38" r="24" fill="#fff"/><circle cx="50" cy="38" r="16" fill="#f5f8f3"/><circle cx="45" cy="35" r="5" fill="#2f9e6a"/><circle cx="55" cy="41" r="6" fill="#ffb38a"/><circle cx="53" cy="31" r="3" fill="#f2b84b"/></svg>';
+    photo(query).then((src) => { if (src) { const im = el("img", { src, alt: "", loading: "lazy" }); im.onerror = () => im.remove(); box.append(im); } });
+    return box;
+  }
+
+  // ---------- ideas
+  const IDEAS = {
+    type: "object", additionalProperties: false, required: ["dishes"],
+    properties: { dishes: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["name", "description", "cuisine", "time_min", "difficulty", "kcal", "protein_g", "carbs_g", "fat_g", "image_query", "why"],
+      properties: { name: { type: "string" }, description: { type: "string" }, cuisine: { type: "string" }, time_min: { type: "integer" },
+        difficulty: { type: "string", enum: ["easy", "medium", "hard"] }, kcal: { type: "integer" }, protein_g: { type: "integer" }, carbs_g: { type: "integer" }, fat_g: { type: "integer" },
+        image_query: { type: "string" }, why: { type: "string" } } } } },
+  };
+  function wish() {
+    const w = [`Meal: ${sel.meal || "any"}`, `Time: ${sel.time ? "at most " + sel.time : "any"}`, `Cuisine: ${sel.cuisine}`];
+    if (sel.diet.size) w.push("Must be: " + [...sel.diet].join(", "));
+    if ($("plIngr").value.trim()) w.push("Use these ingredients if possible: " + $("plIngr").value.trim());
+    if (sel.fit) w.push(`Calories left today: ${remainingToday()} kcal, so one serving should fit within that`);
+    return w.join("\n");
+  }
+  async function getIdeas(more) {
+    $("plGo").disabled = true; $("plMore").disabled = true;
+    $("plStatus").hidden = false; $("plStatus").className = "status"; $("plStatus").textContent = "Finding dishes for you…";
+    try {
+      const v = await ask([{ type: "text", text: `Suggest 4 different dishes for this person, the kind of well-tested home recipes found on popular recipe sites (BBC Good Food, Allrecipes, Jamie Oliver, Ottolenghi, Dutch Allerhande and similar), tasty and realistic for a weeknight.
+${profileLine()}
+What they want:
+${wish()}
+${more && ideas.length ? "Do not repeat these: " + ideas.map((x) => x.name).join(", ") + "." : ""}
+For each dish: kcal and macros per serving, a one-sentence appetising description, and why: one short sentence on why it suits their goal.
+image_query: the plain English name of the dish type as a Wikipedia article would be titled, e.g. "Shakshuka", "Chicken tikka masala", "Greek salad".` }], IDEAS);
+      const list = (v.dishes || []).slice(0, 4).map((x) => ({ ...x, name: String(x.name), description: String(x.description || ""), why: String(x.why || ""), image_query: String(x.image_query || x.name) }));
+      ideas = more ? ideas.concat(list) : list;
+      $("plStatus").hidden = true;
+      renderIdeas();
+      if (!more) $("plIdeas").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) { $("plStatus").className = "status err"; $("plStatus").textContent = friendlyError(err); }
+    finally { $("plGo").disabled = false; $("plMore").disabled = false; }
+  }
+  function card(x, onOpen) {
+    const b = el("button", { className: "dish", type: "button" }, [
+      picture(x.image_query),
+      el("div", { className: "dbody" }, [
+        el("div", { className: "dname", textContent: x.name }),
+        el("div", { className: "dmeta", textContent: `${r0(x.time_min || (x.recipe && x.recipe.time_min))} min · ${r0(x.kcal || (x.recipe && x.recipe.nutrition_per_serving.kcal))} kcal · ${r0(x.protein_g || (x.recipe && x.recipe.nutrition_per_serving.protein_g))} g protein` }),
+        x.why ? el("div", { className: "dwhy", textContent: x.why }) : "",
+      ]),
+    ]);
+    b.addEventListener("click", onOpen);
+    return b;
+  }
+  function renderIdeas() {
+    $("plIdeas").hidden = !ideas.length;
+    $("plGrid").replaceChildren(...ideas.map((x) => card(x, () => openRecipe(x))));
+  }
+  $("plGo").addEventListener("click", () => getIdeas(false));
+  $("plMore").addEventListener("click", () => getIdeas(true));
+
+  // ---------- full recipe
+  const AISLES = ["Produce", "Meat & fish", "Dairy & eggs", "Bakery", "Pantry", "Spices & sauces", "Frozen", "Other"];
+  const RECIPE = {
+    type: "object", additionalProperties: false,
+    required: ["name", "description", "servings", "time_min", "difficulty", "nutrition_per_serving", "ingredients", "steps", "tips"],
+    properties: {
+      name: { type: "string" }, description: { type: "string" }, servings: { type: "integer" }, time_min: { type: "integer" },
+      difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
+      nutrition_per_serving: { type: "object", additionalProperties: false, required: ["kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sat_fat_g", "salt_g"],
+        properties: { kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" }, fiber_g: { type: "number" }, sugar_g: { type: "number" }, sat_fat_g: { type: "number" }, salt_g: { type: "number" } } },
+      ingredients: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "amount", "unit", "aisle", "note"],
+        properties: { name: { type: "string" }, amount: { type: "number" }, unit: { type: "string" }, aisle: { type: "string", enum: AISLES }, note: { type: "string" } } } },
+      steps: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "text", "minutes"],
+        properties: { title: { type: "string" }, text: { type: "string" }, minutes: { type: "integer" } } } },
+      tips: { type: "array", items: { type: "string" } },
+    },
+  };
+  async function openRecipe(x) {
+    current = { ...x }; curServings = servings;
+    showRecipeView();
+    if (x.recipe) { renderRecipe(); return; }
+    $("rcBody").replaceChildren(el("p", { className: "explain", textContent: "Writing the full recipe…" }));
+    try {
+      const r = await ask([{ type: "text", text: `Write the full recipe for "${x.name}" (${x.description}) for ${servings} servings, as a well-tested home recipe like those on popular recipe sites.
+${profileLine()}
+What they asked for:
+${wish()}
+Ingredients: metric amounts (g, ml) or pieces, unit "" for counted items, unit "tbsp"/"tsp" for small amounts; assign each a supermarket aisle; note for preparation like "finely chopped" (empty if none). Include oil, salt and pepper.
+Steps: 4 to 8 clear steps, each with a 2 to 5 word title, one to three sentences, and active minutes (0 if none).
+Nutrition per serving including fibre, sugar, saturated fat and salt, calculated from the ingredients.
+tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in protein).` }], RECIPE);
+      current.recipe = r; x.recipe = r;
+      renderRecipe();
+    } catch (err) { $("rcBody").replaceChildren(el("div", { className: "status err", textContent: friendlyError(err) })); }
+  }
+  const fmt = (n) => { if (!n) return ""; if (n >= 100) return String(Math.round(n / 5) * 5); if (n >= 10) return String(Math.round(n)); const r = Math.round(n * 4) / 4; const f = { 0.25: "¼", 0.5: "½", 0.75: "¾" }[r % 1]; return (Math.floor(r) || "") + (f || "") || String(r); };
+  function renderRecipe() {
+    const r = current.recipe, n = r.nutrition_per_serving, k = curServings / Math.max(1, r.servings || 1);
+    const isSaved = saved.some((s) => s.name === r.name);
+    const saveBtn = el("button", { className: "btn sec", type: "button", textContent: isSaved ? "Saved ✓" : "Save recipe" });
+    saveBtn.addEventListener("click", () => {
+      if (saved.some((s) => s.name === r.name)) saved = saved.filter((s) => s.name !== r.name);
+      else saved.unshift({ name: r.name, image_query: current.image_query, why: current.why || "", recipe: r });
+      store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); renderRecipe();
+    });
+    const minus = el("button", { className: "btn sec step", type: "button", textContent: "−" });
+    const plus = el("button", { className: "btn sec step", type: "button", textContent: "+" });
+    minus.addEventListener("click", () => { curServings = Math.max(1, curServings - 1); renderRecipe(); });
+    plus.addEventListener("click", () => { curServings = Math.min(12, curServings + 1); renderRecipe(); });
+    const nut = [["Calories", n.kcal, "kcal"], ["Protein", n.protein_g, "g"], ["Carbs", n.carbs_g, "g"], ["of which sugar", n.sugar_g, "g"], ["Fat", n.fat_g, "g"], ["of which saturated", n.sat_fat_g, "g"], ["Fibre", n.fiber_g, "g"], ["Salt", n.salt_g, "g"]];
+    const groups = AISLES.map((a) => [a, r.ingredients.filter((i) => i.aisle === a)]).filter(([, l]) => l.length);
+    const checked = store.get("pc-grocery-" + r.name, []);
+    const line = (i) => [fmt(i.amount * k), i.unit, i.name].filter(Boolean).join(" ") + (i.note ? ", " + i.note : "");
+    const copy = el("button", { className: "btn soft", type: "button", textContent: "Copy grocery list" });
+    copy.addEventListener("click", async () => {
+      const txt = r.name + " (" + curServings + " servings)\n" + groups.map(([a, l]) => a + ":\n" + l.map((i) => "- " + line(i)).join("\n")).join("\n");
+      try { await navigator.clipboard.writeText(txt); copy.textContent = "Copied ✓"; }
+      catch { if (navigator.share) navigator.share({ text: txt }).catch(() => {}); }
+      setTimeout(() => { copy.textContent = "Copy grocery list"; }, 1500);
+    });
+    const logBtn = el("button", { className: "btn pri big", type: "button", textContent: "I ate this: add 1 serving to my day" });
+    logBtn.addEventListener("click", () => { logServing(r, current.image_query); logBtn.textContent = "Added ✓"; logBtn.disabled = true; });
+    const cook = el("button", { className: "btn pri big", type: "button", textContent: "Start cooking" });
+    cook.addEventListener("click", () => { cookIdx = 0; renderCook(); $("cook").hidden = false; document.body.style.overflow = "hidden"; });
+
+    $("rcBody").replaceChildren(
+      picture(current.image_query, "hero"),
+      el("h2", { className: "rtitle", textContent: r.name }),
+      el("p", { className: "explain", style: "margin-top:0", textContent: r.description }),
+      el("div", { className: "rpills" }, [el("span", { className: "pill", textContent: r.time_min + " min" }), el("span", { className: "pill", textContent: r.difficulty }), el("span", { className: "pill", textContent: r0(n.kcal) + " kcal per serving" })]),
+      el("div", { className: "row" }, [saveBtn, el("a", { className: "btn sec", href: "https://www.google.com/search?q=" + encodeURIComponent(r.name + " recipe"), target: "_blank", rel: "noopener", textContent: "Find it online" })]),
+      el("div", { className: "card" }, [el("h3", { textContent: "Nutrition per serving" }), el("div", { className: "nut" }, nut.map(([a, v, u]) => el("div", { className: a.startsWith("of which") ? "sub2" : "" }, [el("span", { textContent: a }), el("b", { textContent: (u === "g" && v < 10 ? Math.round(v * 10) / 10 : r0(v)) + " " + u })])))]),
+      el("div", { className: "card" }, [
+        el("div", { className: "servrow" }, [el("h3", { textContent: "Groceries", style: "margin:0" }), el("div", { className: "stepper" }, [minus, el("span", { textContent: curServings + " servings" }), plus])]),
+        ...groups.map(([a, l]) => el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: a }), ...l.map((i) => {
+          const id = "g" + r.ingredients.indexOf(i), cb = el("input", { type: "checkbox", id, checked: checked.includes(i.name) });
+          cb.addEventListener("change", () => { const c = new Set(store.get("pc-grocery-" + r.name, [])); cb.checked ? c.add(i.name) : c.delete(i.name); store.set("pc-grocery-" + r.name, [...c]); });
+          return el("label", { className: "gitem", htmlFor: id }, [cb, el("span", { textContent: line(i) })]);
+        })])),
+        el("div", { className: "row" }, [copy]),
+      ]),
+      el("div", { className: "card" }, [el("h3", { textContent: "How to cook it" }), el("ol", { className: "steps" }, r.steps.map((s) => el("li", {}, [el("b", { textContent: s.title }), s.minutes ? el("span", { className: "smin", textContent: s.minutes + " min" }) : "", el("p", { textContent: s.text })])))]),
+      r.tips && r.tips.length ? el("div", { className: "tip good" }, [el("div", {}, r.tips.slice(0, 3).map((t) => el("p", { style: "margin:2px 0", textContent: t })))]) : "",
+      el("div", { className: "row" }, [cook]),
+      el("div", { className: "row" }, [logBtn]),
+    );
+  }
+  function showRecipeView() { $("plMain").hidden = true; $("plRecipe").hidden = false; window.scrollTo(0, 0); }
+  $("rcBack").addEventListener("click", () => { $("plRecipe").hidden = true; $("plMain").hidden = false; });
+
+  // ---------- cook mode: one step at a time
+  function renderCook() {
+    const r = current.recipe, s = r.steps[cookIdx];
+    $("ckCount").textContent = `Step ${cookIdx + 1} of ${r.steps.length}`;
+    $("ckTitle").textContent = s.title; $("ckText").textContent = s.text;
+    $("ckMin").textContent = s.minutes ? s.minutes + " min" : "";
+    $("ckBar").style.width = ((cookIdx + 1) / r.steps.length) * 100 + "%";
+    $("ckPrev").disabled = cookIdx === 0;
+    $("ckNext").textContent = cookIdx === r.steps.length - 1 ? "Done" : "Next";
+  }
+  const closeCook = () => { $("cook").hidden = true; document.body.style.overflow = ""; };
+  $("ckPrev").addEventListener("click", () => { cookIdx = Math.max(0, cookIdx - 1); renderCook(); });
+  $("ckNext").addEventListener("click", () => { if (cookIdx >= current.recipe.steps.length - 1) closeCook(); else { cookIdx++; renderCook(); } });
+  $("ckClose").addEventListener("click", closeCook);
+
+  // ---------- saved
+  function renderSaved() {
+    $("plSavedBox").hidden = !saved.length;
+    $("plSaved").replaceChildren(...saved.map((s) => card({ ...s, time_min: s.recipe.time_min, kcal: s.recipe.nutrition_per_serving.kcal, protein_g: s.recipe.nutrition_per_serving.protein_g, why: "" }, () => openRecipe(s))));
+  }
+  renderSaved();
+
+  return { getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
+}

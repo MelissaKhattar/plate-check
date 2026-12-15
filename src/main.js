@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { initPlanner } from "./planner.js";
 
 const MODEL = "claude-opus-5-5";
 const $ = (id) => document.getElementById(id);
@@ -73,7 +74,7 @@ const proteinTarget = () => { const p = plan(); return p ? p.protein : 0; };
 
 // ---------- tabs
 function show(tab) {
-  for (const t of ["add", "day", "profile"]) $("v-" + t).hidden = t !== tab;
+  for (const t of ["add", "day", "plan", "profile"]) $("v-" + t).hidden = t !== tab;
   document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
   if (tab === "day") renderDay();
   window.scrollTo(0, 0);
@@ -158,7 +159,7 @@ function profileLine() {
 
 const MEAL_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests", "tip"],
+  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests", "verdict", "score", "positives", "improvements", "swap", "advice"],
   properties: {
     title: { type: "string" },
     items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "portion", "kcal", "protein_g", "carbs_g", "fat_g"],
@@ -168,7 +169,12 @@ const MEAL_SCHEMA = {
     notes: { type: "string" },
     questions: { type: "array", items: { type: "string" } },
     photo_requests: { type: "array", items: { type: "string" } },
-    tip: { type: "string" },
+    verdict: { type: "string", enum: ["great", "good", "okay", "could be better"] },
+    score: { type: "integer", minimum: 1, maximum: 10 },
+    positives: { type: "array", items: { type: "string" } },
+    improvements: { type: "array", items: { type: "string" } },
+    swap: { type: "string" },
+    advice: { type: "string" },
   },
 };
 function mealPrompt() {
@@ -184,7 +190,11 @@ ${extra.length ? "Extra information from the person:\n" + extra.join("\n") : "No
 ${extras.length ? "Extra photos after the meal photo, in order: " + extras.map((x, i) => i + 2 + ") " + x.label).join("; ") + ". Use any nutrition labels in them (per 100 g or per serving) in preference to estimates." : ""}
 low_kcal and high_kcal are a realistic range for the whole meal. questions: up to 3 short questions whose answers would most change the estimate (empty if none).
 photo_requests: when an item looks packaged or branded (yogurt pot, snack bar, drink, ready meal, cereal box) and a photo of its nutrition label or packaging would clearly raise confidence, ask for it, e.g. "Nutrition label on the yogurt pot". At most 2, empty if not useful, never one already provided.
-tip: one or two friendly, concrete sentences on how this meal fits the person's goal today, e.g. a simple swap, what to add for protein, or what the rest of the day could look like. ${profileLine()} Today's target: ${target()} kcal${burned[dayKey(new Date())] !== undefined ? " (includes exercise from their watch)" : ""}. Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
+Then judge the meal for this person's goal, like a good dietitian would: balance of protein, vegetables and fibre, quality of carbs and fats, portion size against their remaining budget for today, how filling it is, and added sugar, salt or ultra-processed food.
+verdict: great, good, okay or could be better. score: 1 to 10 for how well it fits their goal (be honest; 5 to 6 is a normal everyday meal).
+positives: 1 to 3 short points on what is good about it (under 12 words each). improvements: 0 to 3 short points on what would make it better (under 12 words each), empty if nothing matters.
+swap: one concrete swap or addition with its effect, e.g. "Swap the white bread for rye: +4 g fibre, keeps you full longer". Empty if none is needed.
+advice: two or three sentences of well-built, specific advice: how this meal fits the rest of their day (name actual foods and amounts for what to eat next), not generic tips. ${profileLine()} Today's target: ${target()} kcal${burned[dayKey(new Date())] !== undefined ? " (includes exercise from their watch)" : ""}. Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
 If the photo shows no food, return no items and explain in notes.`;
 }
 
@@ -209,6 +219,22 @@ async function estimate() {
 $("go").addEventListener("click", estimate);
 $("redo").addEventListener("click", estimate);
 
+const VCOL = { great: "#2f9e6a", good: "#5bb37f", okay: "#f2b84b", "could be better": "#e8664f" };
+function verdictView(a) {
+  if (!a || !a.verdict) return el("div");
+  const v = String(a.verdict), sc = Math.max(1, Math.min(10, r0(a.score) || 5));
+  const head = el("div", { className: "vhead" }, [
+    el("span", { className: "vbadge", textContent: v.charAt(0).toUpperCase() + v.slice(1) }),
+    el("span", { className: "vscore", textContent: sc + "/10" }),
+  ]);
+  head.firstChild.style.background = VCOL[v] || "#5bb37f";
+  const meter = el("div", { className: "bar" }, [el("i")]); meter.firstChild.style.width = sc * 10 + "%"; meter.firstChild.style.background = VCOL[v] || "#5bb37f";
+  const list = (arr, cls) => (Array.isArray(arr) && arr.length ? el("ul", { className: "vlist " + cls }, arr.slice(0, 3).map((x) => el("li", { textContent: String(x) }))) : null);
+  const kids = [head, meter, list(a.positives, "pos"), list(a.improvements, "imp")];
+  if (a.swap) kids.push(el("div", { className: "vswap" }, [el("b", { textContent: "Try this: " }), document.createTextNode(String(a.swap))]));
+  if (a.advice) kids.push(el("p", { className: "vadv", textContent: String(a.advice) }));
+  return el("div", { className: "verdict" }, kids.filter(Boolean));
+}
 const totals = (items) => items.reduce((a, i) => ({ k: a.k + i.kcal, p: a.p + i.p, c: a.c + i.c, f: a.f + i.f }), { k: 0, p: 0, c: 0, f: 0 });
 function render() {
   if (!est || !est.items.length) { $("result").hidden = true; return; }
@@ -230,7 +256,7 @@ function render() {
     return el("li", {}, [el("div", {}, [el("div", { className: "n", textContent: i.name }), el("div", { className: "p", textContent: i.portion })]), inp, x]);
   }));
   $("rnote").textContent = est.notes || "";
-  $("mealTip").hidden = !est.tip; $("mealTip").replaceChildren(el("div", { textContent: est.tip || "" }));
+  $("verdict").replaceChildren(verdictView(est));
   const qs = Array.isArray(est.questions) ? est.questions.slice(0, 3).map(String) : [];
   $("qs").hidden = !qs.length;
   $("qlist").replaceChildren(...qs.flatMap((q, n) => {
@@ -276,6 +302,7 @@ $("save").addEventListener("click", () => {
     title: String(est.title || est.items.map((i) => i.name).slice(0, 3).join(", ")).slice(0, 80),
     meal: choice.meal, kcal: t.k, protein_g: t.p, carbs_g: t.c, fat_g: t.f,
     items: est.items.map((i) => ({ name: i.name.slice(0, 60), kcal: i.kcal })), thumb, day: dayKey(now), at: now.getTime(),
+    analysis: est.verdict ? { verdict: est.verdict, score: r0(est.score), positives: (est.positives || []).slice(0, 3).map(String), improvements: (est.improvements || []).slice(0, 3).map(String), swap: String(est.swap || ""), advice: String(est.advice || "") } : null,
   };
   meals.push(entry);
   if (!saveMeals()) {
@@ -344,7 +371,7 @@ function renderDay() {
     return el("div", {}, [el("div", { className: "lab" }, [el("span", { textContent: n }), el("span", { textContent: tg ? `${v} / ${tg} ${u}` : `${v} ${u}` })]), el("div", { className: "bar" }, [i])]);
   }));
   const wk = week();
-  $("tips").replaceChildren(...tips(t, goal, wk).map(([cls, txt]) => el("div", { className: "tip " + cls }, [el("div", { textContent: txt })])));
+  $("tips").replaceChildren(...tips(t, goal, wk).slice(0, 1).map(([cls, txt]) => el("div", { className: "tip " + cls }, [el("div", { textContent: txt })])));
   const list = meals.filter((m) => m.day === k).sort((a, b) => a.at - b.at);
   $("logEmpty").hidden = !!list.length;
   $("log").replaceChildren(...list.map((m) => {
@@ -353,8 +380,16 @@ function renderDay() {
     const x = el("button", { className: "x", type: "button", textContent: "×" });
     x.setAttribute("aria-label", "Delete " + m.title);
     x.addEventListener("click", () => { if (!confirm("Delete " + m.title + "?")) return; meals = meals.filter((o) => o.id !== m.id); saveMeals(); renderDay(); header(); });
-    const ttl = el("div", { textContent: m.title }); ttl.style.fontWeight = "700";
-    return el("li", {}, [pic, el("div", {}, [ttl, el("div", { className: "m", textContent: (m.meal ? m.meal + " · " : "") + time + (m.protein_g ? " · " + r0(m.protein_g) + " g protein" : "") })]), el("span", { className: "k", textContent: r0(m.kcal) }), x]);
+    const a = m.analysis;
+    const dot = el("span", { className: "vdot" }); dot.style.background = a ? VCOL[a.verdict] || "#ccc" : "transparent";
+    const ttl = el("button", { className: "mtitle", type: "button" }, [dot, document.createTextNode(m.title)]);
+    const more = el("div", { className: "mmore", hidden: true }, [
+      el("div", { className: "m", textContent: `${r0(m.protein_g)} g protein · ${r0(m.carbs_g)} g carbs · ${r0(m.fat_g)} g fat` }),
+      a ? verdictView(a) : el("p", { className: "m", textContent: "No analysis saved for this meal." }),
+    ]);
+    ttl.setAttribute("aria-expanded", "false");
+    ttl.addEventListener("click", () => { more.hidden = !more.hidden; ttl.setAttribute("aria-expanded", String(!more.hidden)); });
+    return el("li", {}, [pic, el("div", {}, [ttl, el("div", { className: "m", textContent: (m.meal ? m.meal + " · " : "") + time + (a ? " · " + a.verdict + " " + a.score + "/10" : "") })]), el("span", { className: "k", textContent: r0(m.kcal) }), x, more]);
   }));
   const max = Math.max(goal * 1.25, ...wk.map((d) => d.k));
   const line = el("div", { className: "t" }); line.style.bottom = `calc((100% - 22px) * ${goal / max} + 22px)`;
@@ -384,21 +419,24 @@ function renderBurn(k, dt) {
   else if (dt.src === "watch") msg = `Target ${dt.kcal} kcal: ${dt.base} for resting and digesting + ${dt.active} from activity (80% of your watch's number, since watches tend to overestimate)${dt.adj ? ` ${dt.adj < 0 ? "−" : "+"} ${Math.abs(dt.adj)} for your goal` : ""}${dt.kcal === p.floor && p.goal === "lose" ? ", held at the safe minimum" : ""}. Your activity level from Profile is not used for this day, so nothing is counted twice.`;
   else msg = `No watch number yet, so your target is the ${p.kcal} kcal from your profile. Enter Garmin's active calories, ideally in the evening, to make it exact.`;
   $("burnWhy").textContent = msg;
+  $("burnShort").textContent = goalOverride >= 1000 || !p ? "Not used: see how it works." : dt.src === "watch" ? `Today's target: ${dt.kcal} kcal, adjusted for your activity.` : `Using your profile target of ${p.kcal} kcal.`;
   // day balance: what was eaten against an estimate of what was burned
   const bal = $("burnBal"), t = dayTotals(k);
-  bal.hidden = !(p && dt.src === "watch" && t.n > 0);
+  bal.hidden = !(p && dt.src === "watch" && t.n > 0 && (k !== dayKey(new Date()) || new Date().getHours() >= 20)); // a full-day burn only makes sense once the day is done
   if (!bal.hidden) {
     const out = dt.base + dt.active, diff = out - t.k;
     bal.className = "tip " + (p.goal === "gain" ? (diff < 0 ? "good" : "") : diff > 0 ? "good" : "warn");
-    bal.replaceChildren(el("div", { textContent: `${dayKey(new Date()) === k ? "So far today" : "That day"}: eaten ${t.k} kcal, burned about ${out} kcal. ` +
-      (diff >= 0 ? `A deficit of ${diff} kcal, about ${Math.round(diff / 7.7)} g of body fat.` : `A surplus of ${-diff} kcal, about ${Math.round(-diff / 7.7)} g of body weight.`) }));
+    bal.replaceChildren(el("div", { textContent: `Eaten ${t.k} · burned ~${out} · ` + (diff >= 0 ? `deficit ${diff} kcal (~${Math.round(diff / 7.7)} g fat)` : `surplus ${-diff} kcal`) }));
   }
 }
-$("burnIn").addEventListener("change", () => {
+$("burnOk").addEventListener("click", () => { saveBurn(); $("burnIn").blur(); });
+$("burnIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveBurn(); $("burnIn").blur(); } });
+function saveBurn() {
   const k = dayKey(cur), v = $("burnIn").value.trim(), n = r0(v);
   if (v === "" ) delete burned[k]; else if (n >= 0 && n <= 6000) burned[k] = n; else return;
   store.set("pc-burn", burned); renderDay(); header();
-});
+  $("burnOk").textContent = "Saved"; setTimeout(() => { $("burnOk").textContent = "OK"; }, 1500);
+}
 $("prev").addEventListener("click", () => { cur.setDate(cur.getDate() - 1); $("aiOut").replaceChildren(); renderDay(); });
 $("next").addEventListener("click", () => { cur.setDate(cur.getDate() + 1); $("aiOut").replaceChildren(); renderDay(); });
 
@@ -466,7 +504,7 @@ function backupInfo() {
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
 }
 async function backup() {
-  const data = JSON.stringify({ app: "plate-check", version: 3, exported: new Date().toISOString(), profile, goalOverride, burned, meals });
+  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, goalOverride, burned, recipes: planner.getSaved(), meals });
   const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
   const file = new File([data], name, { type: "application/json" });
   try {
@@ -502,11 +540,29 @@ $("restoreFile").addEventListener("change", async (e) => {
       store.set("pc-profile", profile);
     }
     if (d.burned && typeof d.burned === "object") { for (const [k, v] of Object.entries(d.burned)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(+v) && burned[k] === undefined) burned[k] = r0(v); store.set("pc-burn", burned); }
+    if (Array.isArray(d.recipes) && d.recipes.length) {
+      const names = new Set(planner.getSaved().map((x) => x.name));
+      const ok = d.recipes.filter((x) => x && typeof x.name === "string" && x.recipe && Array.isArray(x.recipe.steps) && Array.isArray(x.recipe.ingredients) && x.recipe.nutrition_per_serving && !names.has(x.name));
+      planner.setSaved(planner.getSaved().concat(ok));
+    }
     const g = r0(d.goalOverride || (d.goal !== 2000 ? d.goal : 0));
     if (g >= 1000 && !goalOverride) { goalOverride = g; store.set("pc-goalOverride", goalOverride); }
     syncProfileUI(); renderPlan(); header(); backupInfo();
     $("bkInfo").textContent = "Restored " + clean.length + " meals" + (d.meals.length > clean.length ? " (" + (d.meals.length - clean.length) + " were already here)." : ".");
   } catch (err) { $("bkInfo").textContent = "Could not restore: " + (err.message || "the file could not be read."); }
+});
+
+// ---------- planner
+const planner = initPlanner({
+  $, el, r0, ask, friendlyError, profileLine, store, show,
+  remainingToday: () => target() - dayTotals(dayKey(new Date())).k,
+  logServing(r, imageQuery) {
+    const n = r.nutrition_per_serving, now = new Date();
+    const hrs = now.getHours();
+    meals.push({ id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), title: String(r.name).slice(0, 80), meal: hrs < 11 ? "Breakfast" : hrs < 15 ? "Lunch" : hrs < 18 ? "Snack" : "Dinner",
+      kcal: r0(n.kcal), protein_g: r0(n.protein_g), carbs_g: r0(n.carbs_g), fat_g: r0(n.fat_g), items: [{ name: String(r.name).slice(0, 60), kcal: r0(n.kcal) }], thumb: "", day: dayKey(now), at: now.getTime(), analysis: null, source: "recipe" });
+    saveMeals(); header();
+  },
 });
 
 // ---------- start

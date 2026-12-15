@@ -58,9 +58,9 @@ textarea{min-height:76px;resize:vertical}
 .chip[aria-pressed=true]{background:var(--grn);color:#fff;border-color:var(--grn)}
 .opt{font:400 14px "DM Sans";color:var(--mut)}
 /* result */
-.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.big .num{font-size:clamp(48px,15vw,68px);font-weight:800;line-height:1;color:var(--grnD);letter-spacing:-1px}
-.big small{color:var(--mut);font-weight:500}
+.kbig{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.kbig .num{font-size:clamp(48px,15vw,68px);font-weight:800;line-height:1;color:var(--grnD);letter-spacing:-1px}
+.kbig small{color:var(--mut);font-weight:500}
 .pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;background:var(--grnL);color:var(--grnD)}
 .pill.low{background:var(--pchL);color:#b4562f}
 .macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
@@ -133,6 +133,58 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:
 [hidden]{display:none!important}
 @media(max-width:380px){.rings{grid-template-columns:1fr;justify-items:center}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+.okrow{display:flex;gap:8px}.okrow input{flex:1}.okrow .btn{flex:none;width:84px}
+.how{margin-top:8px;font-size:14px;color:var(--mut)}.how summary{cursor:pointer;padding:4px 0}.how p{margin:6px 0 0}
+.verdict{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.vhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.vbadge{color:#fff;font:700 15px Outfit,sans-serif;border-radius:99px;padding:4px 14px}
+.vscore{font:800 22px Outfit,sans-serif}
+.verdict .bar{margin:8px 0 10px}
+.vlist{list-style:none;padding:0;margin:6px 0 0}.vlist li{position:relative;padding:3px 0 3px 26px;font-size:15px}
+.vlist.pos li::before{content:"✓";position:absolute;left:4px;color:var(--grn);font-weight:700}
+.vlist.imp li::before{content:"↗";position:absolute;left:4px;color:#d9822b;font-weight:700}
+.vswap{background:var(--pchL);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:15px}
+.vadv{margin:10px 0 0;font-size:15px}
+.mtitle{all:unset;cursor:pointer;font-weight:700;display:flex;align-items:center;gap:6px}
+.mtitle:focus-visible{outline:3px solid var(--pch)}
+.vdot{width:10px;height:10px;border-radius:50%;flex:none}
+.mmore{grid-column:1/-1;background:var(--bg);border-radius:14px;padding:12px;margin-top:2px}
+.log .mmore li{display:block;border:0;padding:3px 0 3px 26px}
+.mmore .verdict{border-top:0;padding-top:4px;margin-top:6px}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dish{all:unset;cursor:pointer;background:var(--card);border-radius:18px;overflow:hidden;box-shadow:0 1px 2px #1f2d270d,0 8px 24px -16px #1f2d2733;display:flex;flex-direction:column}
+.dish:focus-visible{outline:3px solid var(--pch)}
+.pic{position:relative;aspect-ratio:4/3;background:var(--grnL);overflow:hidden}
+.pic svg,.pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pic.hero{border-radius:22px;margin-top:12px;aspect-ratio:16/10}
+.dbody{padding:10px 12px 12px}
+.dname{font:700 16px Outfit,sans-serif;line-height:1.2}
+.dmeta{font-size:12px;color:var(--mut);margin-top:4px}
+.dwhy{font-size:13px;margin-top:6px}
+.rtitle{font-size:28px;line-height:1.1;margin:14px 0 6px}
+.rpills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.nut{display:grid;grid-template-columns:minmax(0,1fr)}
+.nut div{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.nut .sub2{padding-left:12px;color:var(--mut);font-size:14px}
+.servrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.stepper{display:flex;align-items:center;gap:10px;font-weight:700}
+.btn.step{flex:none;width:44px;min-height:44px;padding:0;font-size:22px}
+.aisle{margin-top:12px}.aname{font-size:13px;font-weight:700;color:var(--grnD);margin-bottom:2px}
+.gitem{display:flex;gap:10px;align-items:flex-start;padding:7px 0;color:var(--ink);font-size:15px;margin:0;border-bottom:1px solid var(--line)}
+.gitem input{width:22px;height:22px;accent-color:var(--grn);flex:none;margin:0}
+.gitem input:checked+span{text-decoration:line-through;color:var(--mut)}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:12px 0 12px 46px;border-top:1px solid var(--line)}
+.steps li:first-child{border-top:0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:12px;width:32px;height:32px;border-radius:50%;background:var(--grnL);color:var(--grnD);display:grid;place-items:center;font:700 16px Outfit,sans-serif}
+.steps p{margin:4px 0 0;font-size:15px}.smin{margin-left:8px;font-size:12px;color:var(--mut)}
+.cook{position:fixed;inset:0;background:var(--bg);z-index:10;padding:calc(16px + env(safe-area-inset-top)) max(5vw,20px) calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.ckTop{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--mut)}
+.ckBody{flex:1;display:flex;flex-direction:column;justify-content:center;max-width:620px;margin:0 auto;width:100%}
+.ckBody h2{font-size:30px;margin:10px 0}.ckBody p{font-size:21px;line-height:1.45;margin:0}
+.ckBody .pill:empty{display:none}
+.cook .row{max-width:620px;margin:0 auto;width:100%}
+nav .tab{font-size:12px}
 </style>
 </head>
 <body>
@@ -167,12 +219,12 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:
   <div class="status" id="status" hidden></div>
 
   <section class="card" id="result" hidden aria-live="polite">
-    <div class="big"><span class="num" id="kcal">0</span><small>kcal</small><span class="pill" id="conf"></span></div>
+    <div class="kbig"><span class="num" id="kcal">0</span><small>kcal</small><span class="pill" id="conf"></span></div>
     <div style="color:var(--mut);font-size:14px;margin-top:4px" id="range"></div>
     <div class="macros"><div><b id="pro">0 g</b><span>Protein</span></div><div><b id="carb">0 g</b><span>Carbs</span></div><div><b id="fat">0 g</b><span>Fat</span></div></div>
     <ul class="items" id="items"></ul>
     <p style="font-size:14px;color:var(--mut);margin:10px 0 0" id="rnote"></p>
-    <div class="tip" id="mealTip" hidden></div>
+    <div id="verdict"></div>
     <div class="sub" id="qs" hidden><p>Answer these for a tighter number</p><div id="qlist"></div></div>
     <div class="sub" id="ps" hidden><p>A photo would help</p><div id="plist"></div></div>
     <div class="sub"><div id="extras" class="extras"></div>
@@ -192,9 +244,9 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:
       <div class="bars" id="macroBars"></div>
     </div>
     <div class="sub">
-      <label for="burnIn" style="margin-top:0">Active calories burned <span class="opt">(from Garmin Connect)</span></label>
-      <input type="number" id="burnIn" inputmode="numeric" min="0" max="6000" placeholder="e.g. 450">
-      <p class="explain" id="burnWhy" style="margin-top:8px"></p>
+      <label for="burnIn" style="margin-top:0">Active calories burned <span class="opt">(Garmin)</span></label>
+      <div class="okrow"><input type="number" id="burnIn" inputmode="numeric" enterkeyhint="done" min="0" max="6000" placeholder="e.g. 450"><button class="btn pri" id="burnOk" type="button">OK</button></div>
+      <details class="how"><summary id="burnShort"></summary><p class="explain" id="burnWhy"></p></details>
       <div class="tip" id="burnBal" hidden></div>
     </div>
   </div>
@@ -216,6 +268,48 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:
     <div class="row"><button class="btn soft" id="aiBtn" type="button">Get advice</button></div>
   </div>
 </section>
+
+<!-- ================= PLAN ================= -->
+<section id="v-plan" hidden>
+ <div id="plMain">
+  <div class="card">
+    <h3>What do you feel like?</h3>
+    <label>Meal</label>
+    <div class="chips" data-pl="meal"><button class="chip" type="button">Breakfast</button><button class="chip" type="button">Lunch</button><button class="chip" type="button">Dinner</button><button class="chip" type="button">Snack</button></div>
+    <label>Time to cook</label>
+    <div class="chips" data-pl="time"><button class="chip" type="button">15 min</button><button class="chip" type="button">30 min</button><button class="chip" type="button">60 min</button></div>
+    <label>Cuisine</label>
+    <div class="chips" data-pl="cuisine"><button class="chip" type="button">Any</button><button class="chip" type="button">Mediterranean</button><button class="chip" type="button">Middle Eastern</button><button class="chip" type="button">Italian</button><button class="chip" type="button">Asian</button><button class="chip" type="button">Mexican</button><button class="chip" type="button">Indian</button><button class="chip" type="button">Dutch</button></div>
+    <label>Diet <span class="opt">(pick any)</span></label>
+    <div class="chips" data-pl="diet"><button class="chip" type="button">High protein</button><button class="chip" type="button">Vegetarian</button><button class="chip" type="button">Vegan</button><button class="chip" type="button">Low carb</button><button class="chip" type="button">Dairy-free</button><button class="chip" type="button">Gluten-free</button></div>
+    <label for="plIngr">Ingredients to use <span class="opt">(optional)</span></label>
+    <input type="text" id="plIngr" placeholder="e.g. chicken, spinach, feta">
+    <div class="servrow" style="margin-top:14px"><span style="color:var(--mut);font-size:14px">Cooking for</span>
+      <div class="stepper"><button class="btn sec step" id="plMinus" type="button" aria-label="Fewer people">−</button><span id="plServ"></span><button class="btn sec step" id="plPlus" type="button" aria-label="More people">+</button></div></div>
+    <div class="chips" data-pl="fit" style="margin-top:12px"><button class="chip" type="button">Fit my calories left today</button></div>
+  </div>
+  <div class="row"><button class="btn pri big" id="plGo" type="button">Get dish ideas</button></div>
+  <div class="status" id="plStatus" hidden></div>
+  <div id="plIdeas" hidden>
+    <h2>Ideas for you</h2>
+    <div class="dgrid" id="plGrid"></div>
+    <div class="row"><button class="btn sec" id="plMore" type="button">More ideas</button></div>
+    <p class="fine" style="margin:10px 2px 0">Photos show the type of dish and come from Wikipedia, so yours may look a little different.</p>
+  </div>
+  <div id="plSavedBox" hidden><h2>Saved recipes</h2><div class="dgrid" id="plSaved"></div></div>
+ </div>
+ <div id="plRecipe" hidden>
+  <button class="btn sec" id="rcBack" type="button" style="flex:none;margin-top:8px;width:auto">&lsaquo; Back to ideas</button>
+  <div id="rcBody"></div>
+ </div>
+</section>
+
+<div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking steps">
+  <div class="ckTop"><span id="ckCount"></span><button class="x" id="ckClose" type="button" aria-label="Close">×</button></div>
+  <div class="bar"><i id="ckBar" style="background:var(--grn)"></i></div>
+  <div class="ckBody"><span class="pill" id="ckMin"></span><h2 id="ckTitle"></h2><p id="ckText"></p></div>
+  <div class="row"><button class="btn sec" id="ckPrev" type="button">Back</button><button class="btn pri" id="ckNext" type="button">Next</button></div>
+</div>
 
 <!-- ================= PROFILE ================= -->
 <section id="v-profile" hidden>
@@ -271,6 +365,7 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#ffffffee;backdrop-filter:
 <nav role="tablist">
   <button class="tab" role="tab" data-tab="add" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Add meal</button>
   <button class="tab" role="tab" data-tab="day" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>My day</button>
+  <button class="tab" role="tab" data-tab="plan" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2 1-3 4-3 8h3"/></svg>Plan</button>
   <button class="tab" role="tab" data-tab="profile" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</button>
 </nav>
 <script src="app.js"></script>
