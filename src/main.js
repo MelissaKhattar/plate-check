@@ -688,6 +688,7 @@ $("restoreFile").addEventListener("change", async (e) => {
 const planner = initPlanner({
   $, el, r0, ask, friendlyError, profileLine, store, show,
   remainingToday: () => target() - dayTotals(dayKey(new Date())).k,
+  targetFor: (k) => target(k),
   logServing(r, imageQuery) {
     const n = r.nutrition_per_serving, now = new Date();
     const hrs = now.getHours();

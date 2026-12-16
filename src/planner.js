@@ -1,7 +1,9 @@
 // Meal planner: pick what you feel like, get dish ideas, open a full recipe
 // with nutrition, a grocery list and step-by-step cooking.
+import { initWeek } from "./week.js";
+
 export function initPlanner(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, remainingToday, store, logServing, show } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, remainingToday, store, logServing, show, targetFor } = d;
 
   const sel = { meal: "", time: "", cuisine: "Any", diet: new Set(), fit: false };
   let servings = 2, ideas = [], current = null, curServings = 2, cookIdx = 0;
@@ -9,6 +11,7 @@ export function initPlanner(d) {
   const imgCache = {};
 
   // ---------- choices
+  try { const p0 = store.get("pc-planprefs", null); if (p0) { sel.cuisine = p0.cuisine || "Any"; sel.diet = new Set(p0.diet || []); servings = p0.servings || 2; } } catch {}
   const hr = new Date().getHours();
   sel.meal = hr < 10 ? "Breakfast" : hr < 14 ? "Lunch" : hr < 17 ? "Snack" : "Dinner";
   sel.time = "30 min";
@@ -58,10 +61,16 @@ export function initPlanner(d) {
         difficulty: { type: "string", enum: ["easy", "medium", "hard"] }, kcal: { type: "integer" }, protein_g: { type: "integer" }, carbs_g: { type: "integer" }, fat_g: { type: "integer" },
         image_query: { type: "string" }, why: { type: "string" } } } } },
   };
+  const prefs = {
+    servings: () => servings,
+    text: () => [`Cuisine: ${sel.cuisine}.`, sel.diet.size ? "Must be: " + [...sel.diet].join(", ") + "." : "", $("plIngr").value.trim() ? "Ingredients to use or avoid: " + $("plIngr").value.trim() + "." : ""].filter(Boolean).join(" "),
+  };
+  try { const p = store.get("pc-planprefs", null); if (p) { sel.cuisine = p.cuisine || "Any"; sel.diet = new Set(p.diet || []); $("plIngr").value = p.ingr || ""; servings = p.servings || 2; } } catch {}
+  const savePrefs = () => store.set("pc-planprefs", { cuisine: sel.cuisine, diet: [...sel.diet], ingr: $("plIngr").value, servings });
+  document.getElementById("prefsCard").addEventListener("click", () => setTimeout(savePrefs));
+  $("plIngr").addEventListener("change", savePrefs);
   function wish() {
-    const w = [`Meal: ${sel.meal || "any"}`, `Time: ${sel.time ? "at most " + sel.time : "any"}`, `Cuisine: ${sel.cuisine}`];
-    if (sel.diet.size) w.push("Must be: " + [...sel.diet].join(", "));
-    if ($("plIngr").value.trim()) w.push("Use these ingredients if possible: " + $("plIngr").value.trim());
+    const w = [`Meal: ${sel.meal || "any"}`, `Time: ${sel.time ? "at most " + sel.time : "any"}`, prefs.text()];
     if (sel.fit) w.push(`Calories left today: ${remainingToday()} kcal, so one serving should fit within that`);
     return w.join("\n");
   }
@@ -128,8 +137,7 @@ image_query: the plain English name of the dish type as a Wikipedia article woul
     try {
       const r = await ask([{ type: "text", text: `Write the full recipe for "${x.name}" (${x.description}) for ${servings} servings, as a well-tested home recipe like those on popular recipe sites.
 ${profileLine()}
-What they asked for:
-${wish()}
+${x.planned ? `This is part of their weekly plan. Base the recipe on exactly these ingredients and amounts (they may include extra portions for leftovers; set servings to match): ${x.planned.ingredients.map((i) => [i.amount, i.unit, i.name].filter(Boolean).join(" ")).join(", ")}.` : "What they asked for:\n" + wish()}
 Ingredients: metric amounts (g, ml) or pieces, unit "" for counted items, unit "tbsp"/"tsp" for small amounts; assign each a supermarket aisle; note for preparation like "finely chopped" (empty if none). Include oil, salt and pepper.
 Steps: 4 to 8 clear steps, each with a 2 to 5 word title, one to three sentences, and active minutes (0 if none).
 Nutrition per serving including fibre, sugar, saturated fat and salt, calculated from the ingredients.
@@ -214,6 +222,22 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
     $("plSaved").replaceChildren(...saved.map((s) => card({ ...s, time_min: s.recipe.time_min, kcal: s.recipe.nutrition_per_serving.kcal, protein_g: s.recipe.nutrition_per_serving.protein_g, why: "" }, () => openRecipe(s))));
   }
   renderSaved();
+
+  // ---------- modes: weekly plan or a single dish
+  const mode = (m) => {
+    $("segWeek").setAttribute("aria-pressed", String(m === "week")); $("segFind").setAttribute("aria-pressed", String(m === "find"));
+    $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find";
+    $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
+    store.set("pc-planmode", m);
+  };
+  $("segWeek").addEventListener("click", () => mode("week"));
+  $("segFind").addEventListener("click", () => mode("find"));
+  const AISLES_ALL = AISLES;
+  const wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
+    openRecipe: (x) => openRecipe(x),
+    logPlanned: (m) => logServing({ name: m.name, nutrition_per_serving: { kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g } }, m.image_query),
+  });
+  mode(store.get("pc-planmode", "week"));
 
   return { getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
 }
