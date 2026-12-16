@@ -177,8 +177,8 @@ const MEAL_SCHEMA = {
   required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests", "verdict", "score", "positives", "improvements", "swap", "advice", "label_facts", "matched_dish"],
   properties: {
     title: { type: "string" },
-    items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "portion", "kcal", "protein_g", "carbs_g", "fat_g"],
-      properties: { name: { type: "string" }, portion: { type: "string" }, kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" } } } },
+    items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "portion", "kcal", "protein_g", "carbs_g", "fat_g", "facts"],
+      properties: { name: { type: "string" }, portion: { type: "string" }, kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" }, facts: { type: "string" } } } },
     low_kcal: { type: "number" }, high_kcal: { type: "number" },
     confidence: { type: "string", enum: ["low", "medium", "high"] },
     notes: { type: "string" },
@@ -205,16 +205,57 @@ function dishes() {
 }
 function dishText(m) {
   const d = m.detail || {};
-  const items = (d.items || m.items || []).map((i) => `${i.name}${i.portion ? " (" + i.portion + ")" : ""} ${r0(i.kcal)} kcal`).join("; ");
+  const items = (d.items || m.items || []).map((i) => `${i.name}${i.portion ? " (" + i.portion + ")" : ""} ${r0(i.kcal)} kcal${i.facts ? " [" + i.facts + "]" : ""}`).join("; ");
   const qa = Object.entries(d.answers || {}).map(([q, a]) => `${q} ${a}`).join(" / ");
   return `"${m.title}" (${new Date(m.at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, eaten ${m.times || 1}x): ${r0(m.kcal)} kcal, ${r0(m.protein_g)} g protein. Items: ${items}.` +
     (d.notes ? ` Their notes: ${d.notes}.` : "") + (qa ? ` Their answers: ${qa}.` : "") + (d.label ? ` Label facts: ${d.label}.` : "");
 }
+function ingredients() {
+  const seen = new Map();
+  for (const m of [...meals].sort((a, b) => b.at - a.at)) for (const i of (m.detail && m.detail.items) || []) {
+    const key = i.name.toLowerCase();
+    if (!seen.has(key)) seen.set(key, { ...i, from: m.title, at: m.at });
+  }
+  return [...seen.values()];
+}
+let picked = []; // [{ ing, qty }] ingredients confirmed as the same as before
+const qtyTxt = (q) => (q % 1 ? String(q).replace(".5", "½").replace(/^0/, "") : String(q));
+function renderPicked() {
+  $("pickedList").replaceChildren(...picked.map((x, n) => {
+    const minus = el("button", { className: "btn sec step", type: "button", textContent: "−" });
+    const plus = el("button", { className: "btn sec step", type: "button", textContent: "+" });
+    const del = el("button", { className: "x", type: "button", textContent: "×" });
+    minus.setAttribute("aria-label", "Less " + x.ing.name); plus.setAttribute("aria-label", "More " + x.ing.name); del.setAttribute("aria-label", "Remove " + x.ing.name);
+    minus.addEventListener("click", () => { x.qty = Math.max(0.5, x.qty - 0.5); renderPicked(); });
+    plus.addEventListener("click", () => { x.qty = Math.min(20, x.qty + 0.5); renderPicked(); });
+    del.addEventListener("click", () => { picked.splice(n, 1); renderPicked(); });
+    return el("div", { className: "picked" }, [
+      el("div", {}, [el("div", { className: "n", textContent: x.ing.name }), el("div", { className: "m", textContent: `${qtyTxt(x.qty)} × ${x.ing.portion || "portion"} · ${r0(x.ing.kcal * x.qty)} kcal` })]),
+      el("div", { className: "stepper" }, [minus, el("span", { textContent: qtyTxt(x.qty) + "×" }), plus]), del]);
+  }));
+}
+function renderIngList() {
+  const q = $("ingSearch").value.trim().toLowerCase();
+  const list = ingredients().filter((i) => !q || i.name.toLowerCase().includes(q) || (i.facts || "").toLowerCase().includes(q)).slice(0, 40);
+  $("ingList").replaceChildren(...(list.length ? list.map((i) => {
+    const b = el("button", { className: "ingrow", type: "button" }, [
+      el("span", {}, [el("b", { textContent: i.name }), el("span", { className: "m", textContent: ` ${i.portion || ""} · ${r0(i.kcal)} kcal${i.facts ? " · " + i.facts : ""}` })]),
+      el("span", { className: "m", textContent: "from " + i.from })]);
+    b.addEventListener("click", () => { if (!picked.some((x) => x.ing.name === i.name)) picked.push({ ing: i, qty: 1 }); renderPicked(); $("ingSheet").hidden = true; });
+    return b;
+  }) : [el("p", { className: "explain", textContent: ingredients().length ? "Nothing matches." : "Ingredients appear here after you log a few meals." })]));
+}
+$("ingOpen").addEventListener("click", () => { $("ingSearch").value = ""; renderIngList(); $("ingSheet").hidden = false; });
+$("ingSearch").addEventListener("input", renderIngList);
+$("ingClose").addEventListener("click", () => { $("ingSheet").hidden = true; });
+
 function memoryBlock() {
   const lib = dishes().slice(0, 30);
   let txt = "";
   if (refDish) txt += `The person says this is the same dish as an earlier one. Use its details as the starting point, adjust only for visible differences in the photo, and don't ask questions its details already answer:\n${dishText(refDish)}\n`;
-  if (lib.length) txt += `Earlier dishes this person logged (use these when their notes mention a previous dish, e.g. "same as yesterday" or "my usual yogurt", or when the photo clearly shows one of them; reuse the portions, notes, answers and label facts so you don't ask again):\n` + lib.map(dishText).join("\n");
+  if (picked.length) txt += `The person confirms these ingredients are exactly the same as before. Include each as an item with these values scaled by the amount eaten this time, keep its facts, and don't ask about it:\n` +
+    picked.map((x) => `- ${x.ing.name}: ${qtyTxt(x.qty)} x (${x.ing.portion || "1 portion"}: ${r0(x.ing.kcal)} kcal, ${r0(x.ing.p)} g protein, ${r0(x.ing.c)} g carbs, ${r0(x.ing.f)} g fat${x.ing.facts ? "; " + x.ing.facts : ""}) = ${r0(x.ing.kcal * x.qty)} kcal`).join("\n") + "\n";
+  if (lib.length) txt += `Earlier dishes this person logged (use these when their notes mention a previous dish or a single ingredient from one, e.g. "same as yesterday", "my usual yogurt" or "same tortilla as before, but 2 of them"; reuse that dish's or ingredient's portions, values, notes, answers and label facts, scale to any new amount they give, and don't ask again):\n` + lib.map(dishText).join("\n");
   return txt;
 }
 
@@ -236,6 +277,7 @@ verdict: great, good, okay or could be better. score: 1 to 10 for how well it fi
 positives: 1 to 3 short points on what is good about it (under 12 words each). improvements: 0 to 3 short points on what would make it better (under 12 words each), empty if nothing matters.
 swap: one concrete swap or addition with its effect, e.g. "Swap the white bread for rye: +4 g fibre, keeps you full longer". Empty if none is needed.
 advice: two or three sentences of well-built, specific advice: how this meal fits the rest of their day (name actual foods and amounts for what to eat next), not generic tips. ${profileLine()} Today's target: ${target()} kcal${burned[dayKey(new Date())] !== undefined ? " (includes exercise from their watch)" : ""}. Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
+facts (per item): brand and label facts for that item when known from a label photo or an earlier dish, e.g. "Old El Paso wrap, 61 g: 180 kcal each". Empty if unknown.
 label_facts: nutrition facts you read from label or packaging photos, with brand, pack size and per-portion values, e.g. "Arla skyr naturel 450 g tub: 63 kcal, 11 g protein per 100 g". Carry over label facts from a matched earlier dish. Empty if none.
 matched_dish: the exact title of the earlier dish this matches, or empty.
 ${memoryBlock()}
@@ -253,7 +295,7 @@ async function estimate() {
       { type: "text", text: mealPrompt() },
     ], MEAL_SCHEMA);
     est = v;
-    est.items = (v.items || []).map((i) => ({ name: String(i.name || "Item"), portion: String(i.portion || ""), kcal: r0(i.kcal), p: r0(i.protein_g), c: r0(i.carbs_g), f: r0(i.fat_g) }));
+    est.items = (v.items || []).map((i) => ({ name: String(i.name || "Item"), portion: String(i.portion || ""), kcal: r0(i.kcal), p: r0(i.protein_g), c: r0(i.carbs_g), f: r0(i.fat_g), facts: String(i.facts || "") }));
     status(est.items.length ? "" : String(v.notes || "No food found in this photo."), !est.items.length);
     render();
     if (est.items.length) $("result").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -346,7 +388,7 @@ $("save").addEventListener("click", () => {
     title: String((refDish && refDish.title) || (est.matched_dish && dishes().some((x) => x.title === est.matched_dish) ? est.matched_dish : "") || est.title || est.items.map((i) => i.name).slice(0, 3).join(", ")).slice(0, 80),
     meal: choice.meal, kcal: t.k, protein_g: t.p, carbs_g: t.c, fat_g: t.f,
     items: est.items.map((i) => ({ name: i.name.slice(0, 60), kcal: i.kcal })), thumb, day: dayKey(now), at: now.getTime(),
-    detail: { items: est.items.map((i) => ({ name: i.name.slice(0, 60), portion: i.portion.slice(0, 40), kcal: i.kcal, p: i.p, c: i.c, f: i.f })), notes: $("notes").value.trim().slice(0, 300),
+    detail: { items: est.items.map((i) => ({ name: i.name.slice(0, 60), portion: i.portion.slice(0, 40), kcal: i.kcal, p: i.p, c: i.c, f: i.f, facts: String(i.facts || "").slice(0, 200) })), notes: $("notes").value.trim().slice(0, 300),
       answers: Object.fromEntries(Object.entries(answers).filter(([, a]) => a.trim()).map(([q, a]) => [q.slice(0, 120), a.trim().slice(0, 120)])),
       label: String(est.label_facts || "").slice(0, 400) || (refDish && refDish.detail ? refDish.detail.label || "" : "") },
     analysis: est.verdict ? { verdict: est.verdict, score: r0(est.score), positives: (est.positives || []).slice(0, 3).map(String), improvements: (est.improvements || []).slice(0, 3).map(String), swap: String(est.swap || ""), advice: String(est.advice || "") } : null,
@@ -356,7 +398,7 @@ $("save").addEventListener("click", () => {
     const cut = Date.now() - 30 * 864e5; meals.forEach((m) => { if (m.at < cut) m.thumb = ""; });
     if (!saveMeals()) { entry.thumb = ""; if (!saveMeals()) { meals.pop(); status("Could not save: this phone's storage for the app is full.", true); return; } }
   }
-  b64 = ""; est = null; answers = {}; extras = []; refDish = null; renderRef(); renderAgain(); renderExtras(); $("notes").value = "";
+  b64 = ""; est = null; answers = {}; extras = []; refDish = null; picked = []; renderPicked(); renderRef(); renderAgain(); renderExtras(); $("notes").value = "";
   $("photo").hidden = true; $("empty").hidden = false; $("result").hidden = true; $("go").disabled = true; status("");
   cur = new Date(); header(); show("day");
 });
@@ -382,9 +424,20 @@ function openAgain(m) {
   $("agTitle").textContent = m.title;
   $("agInfo").textContent = `${r0(m.kcal)} kcal · ${r0(m.protein_g)} g protein · eaten ${m.times}x, last on ${new Date(m.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}`;
   $("agSheet").hidden = false;
+  let qty = 1;
+  const upd = () => { $("agQty").textContent = qtyTxt(qty) + "×"; $("agLog").textContent = `Add to today: ${r0(m.kcal * qty)} kcal`; };
+  $("agMinus").onclick = () => { qty = Math.max(0.5, qty - 0.5); upd(); };
+  $("agPlus").onclick = () => { qty = Math.min(10, qty + 0.5); upd(); };
+  upd();
   $("agLog").onclick = () => {
-    const now = new Date(), h = now.getHours();
-    meals.push({ ...JSON.parse(JSON.stringify(m)), times: undefined, id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), meal: h < 11 ? "Breakfast" : h < 15 ? "Lunch" : h < 18 ? "Snack" : "Dinner", day: dayKey(now), at: now.getTime() });
+    const now = new Date(), h = now.getHours(), c = JSON.parse(JSON.stringify(m));
+    const sc = (n) => r0(n * qty);
+    if (qty !== 1) {
+      Object.assign(c, { kcal: sc(c.kcal), protein_g: sc(c.protein_g), carbs_g: sc(c.carbs_g), fat_g: sc(c.fat_g) });
+      c.items = (c.items || []).map((i) => ({ ...i, kcal: sc(i.kcal) }));
+      if (c.detail) c.detail.items = (c.detail.items || []).map((i) => ({ ...i, kcal: sc(i.kcal), p: sc(i.p), c: sc(i.c), f: sc(i.f), portion: qtyTxt(qty) + " × " + (i.portion || "portion") }));
+    }
+    meals.push({ ...c, times: undefined, id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), meal: h < 11 ? "Breakfast" : h < 15 ? "Lunch" : h < 18 ? "Snack" : "Dinner", day: dayKey(now), at: now.getTime() });
     saveMeals(); $("agSheet").hidden = true; cur = new Date(); header(); show("day");
   };
   $("agRef").onclick = () => { refDish = m; $("agSheet").hidden = true; renderRef(); if (!b64) $("cam").click(); };
@@ -607,7 +660,7 @@ $("restoreFile").addEventListener("change", async (e) => {
       items: Array.isArray(m.items) ? m.items.slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), kcal: r0(i.kcal) })) : [],
       thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.thumb || "") ? m.thumb : "", day: m.day.slice(0, 10), at: Number(m.at) || Date.now(),
       analysis: m.analysis && typeof m.analysis === "object" ? { verdict: String(m.analysis.verdict || ""), score: r0(m.analysis.score), positives: (Array.isArray(m.analysis.positives) ? m.analysis.positives : []).slice(0, 3).map(String), improvements: (Array.isArray(m.analysis.improvements) ? m.analysis.improvements : []).slice(0, 3).map(String), swap: String(m.analysis.swap || ""), advice: String(m.analysis.advice || "") } : null,
-      detail: m.detail && typeof m.detail === "object" ? { items: (Array.isArray(m.detail.items) ? m.detail.items : []).slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), portion: String(i.portion || "").slice(0, 40), kcal: r0(i.kcal), p: r0(i.p), c: r0(i.c), f: r0(i.f) })), notes: String(m.detail.notes || "").slice(0, 300), answers: Object.fromEntries(Object.entries(m.detail.answers || {}).slice(0, 6).map(([q, x]) => [String(q).slice(0, 120), String(x).slice(0, 120)])), label: String(m.detail.label || "").slice(0, 400) } : undefined,
+      detail: m.detail && typeof m.detail === "object" ? { items: (Array.isArray(m.detail.items) ? m.detail.items : []).slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), portion: String(i.portion || "").slice(0, 40), kcal: r0(i.kcal), p: r0(i.p), c: r0(i.c), f: r0(i.f), facts: String(i.facts || "").slice(0, 200) })), notes: String(m.detail.notes || "").slice(0, 300), answers: Object.fromEntries(Object.entries(m.detail.answers || {}).slice(0, 6).map(([q, x]) => [String(q).slice(0, 120), String(x).slice(0, 120)])), label: String(m.detail.label || "").slice(0, 400) } : undefined,
     }));
     meals = meals.concat(clean);
     if (!saveMeals()) { meals.forEach((m) => { m.thumb = ""; }); saveMeals(); }
