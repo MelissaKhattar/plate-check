@@ -25,6 +25,7 @@ let burned = store.get("pc-burn", {}); // { "YYYY-MM-DD": active kcal from a wat
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+let refDish = null; // a previous dish picked as the reference for this photo
 let b64 = "", thumb = "", est = null, answers = {}, cur = new Date(), extras = [], pendingLabel = "";
 const choice = { meal: "", eaten: "" };
 
@@ -173,7 +174,7 @@ function profileLine() {
 
 const MEAL_SCHEMA = {
   type: "object", additionalProperties: false,
-  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests", "verdict", "score", "positives", "improvements", "swap", "advice"],
+  required: ["title", "items", "low_kcal", "high_kcal", "confidence", "notes", "questions", "photo_requests", "verdict", "score", "positives", "improvements", "swap", "advice", "label_facts", "matched_dish"],
   properties: {
     title: { type: "string" },
     items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "portion", "kcal", "protein_g", "carbs_g", "fat_g"],
@@ -189,8 +190,34 @@ const MEAL_SCHEMA = {
     improvements: { type: "array", items: { type: "string" } },
     swap: { type: "string" },
     advice: { type: "string" },
+    label_facts: { type: "string" },
+    matched_dish: { type: "string" },
   },
 };
+// ---------- dish memory: everything learnt about earlier meals, so nothing is asked twice
+function dishes() {
+  const seen = new Map();
+  for (const m of [...meals].sort((a, b) => b.at - a.at)) {
+    const key = m.title.toLowerCase();
+    if (!seen.has(key)) seen.set(key, { ...m, times: 1 }); else seen.get(key).times++;
+  }
+  return [...seen.values()];
+}
+function dishText(m) {
+  const d = m.detail || {};
+  const items = (d.items || m.items || []).map((i) => `${i.name}${i.portion ? " (" + i.portion + ")" : ""} ${r0(i.kcal)} kcal`).join("; ");
+  const qa = Object.entries(d.answers || {}).map(([q, a]) => `${q} ${a}`).join(" / ");
+  return `"${m.title}" (${new Date(m.at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, eaten ${m.times || 1}x): ${r0(m.kcal)} kcal, ${r0(m.protein_g)} g protein. Items: ${items}.` +
+    (d.notes ? ` Their notes: ${d.notes}.` : "") + (qa ? ` Their answers: ${qa}.` : "") + (d.label ? ` Label facts: ${d.label}.` : "");
+}
+function memoryBlock() {
+  const lib = dishes().slice(0, 30);
+  let txt = "";
+  if (refDish) txt += `The person says this is the same dish as an earlier one. Use its details as the starting point, adjust only for visible differences in the photo, and don't ask questions its details already answer:\n${dishText(refDish)}\n`;
+  if (lib.length) txt += `Earlier dishes this person logged (use these when their notes mention a previous dish, e.g. "same as yesterday" or "my usual yogurt", or when the photo clearly shows one of them; reuse the portions, notes, answers and label facts so you don't ask again):\n` + lib.map(dishText).join("\n");
+  return txt;
+}
+
 function mealPrompt() {
   const extra = [];
   if (choice.meal) extra.push("Meal: " + choice.meal);
@@ -209,6 +236,9 @@ verdict: great, good, okay or could be better. score: 1 to 10 for how well it fi
 positives: 1 to 3 short points on what is good about it (under 12 words each). improvements: 0 to 3 short points on what would make it better (under 12 words each), empty if nothing matters.
 swap: one concrete swap or addition with its effect, e.g. "Swap the white bread for rye: +4 g fibre, keeps you full longer". Empty if none is needed.
 advice: two or three sentences of well-built, specific advice: how this meal fits the rest of their day (name actual foods and amounts for what to eat next), not generic tips. ${profileLine()} Today's target: ${target()} kcal${burned[dayKey(new Date())] !== undefined ? " (includes exercise from their watch)" : ""}. Already eaten today before this meal: ${t.k} kcal, ${t.p} g protein.
+label_facts: nutrition facts you read from label or packaging photos, with brand, pack size and per-portion values, e.g. "Arla skyr naturel 450 g tub: 63 kcal, 11 g protein per 100 g". Carry over label facts from a matched earlier dish. Empty if none.
+matched_dish: the exact title of the earlier dish this matches, or empty.
+${memoryBlock()}
 If the photo shows no food, return no items and explain in notes.`;
 }
 
@@ -313,9 +343,12 @@ $("save").addEventListener("click", () => {
   const t = totals(est.items), now = new Date();
   const entry = {
     id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6),
-    title: String(est.title || est.items.map((i) => i.name).slice(0, 3).join(", ")).slice(0, 80),
+    title: String((refDish && refDish.title) || (est.matched_dish && dishes().some((x) => x.title === est.matched_dish) ? est.matched_dish : "") || est.title || est.items.map((i) => i.name).slice(0, 3).join(", ")).slice(0, 80),
     meal: choice.meal, kcal: t.k, protein_g: t.p, carbs_g: t.c, fat_g: t.f,
     items: est.items.map((i) => ({ name: i.name.slice(0, 60), kcal: i.kcal })), thumb, day: dayKey(now), at: now.getTime(),
+    detail: { items: est.items.map((i) => ({ name: i.name.slice(0, 60), portion: i.portion.slice(0, 40), kcal: i.kcal, p: i.p, c: i.c, f: i.f })), notes: $("notes").value.trim().slice(0, 300),
+      answers: Object.fromEntries(Object.entries(answers).filter(([, a]) => a.trim()).map(([q, a]) => [q.slice(0, 120), a.trim().slice(0, 120)])),
+      label: String(est.label_facts || "").slice(0, 400) || (refDish && refDish.detail ? refDish.detail.label || "" : "") },
     analysis: est.verdict ? { verdict: est.verdict, score: r0(est.score), positives: (est.positives || []).slice(0, 3).map(String), improvements: (est.improvements || []).slice(0, 3).map(String), swap: String(est.swap || ""), advice: String(est.advice || "") } : null,
   };
   meals.push(entry);
@@ -323,10 +356,40 @@ $("save").addEventListener("click", () => {
     const cut = Date.now() - 30 * 864e5; meals.forEach((m) => { if (m.at < cut) m.thumb = ""; });
     if (!saveMeals()) { entry.thumb = ""; if (!saveMeals()) { meals.pop(); status("Could not save: this phone's storage for the app is full.", true); return; } }
   }
-  b64 = ""; est = null; answers = {}; extras = []; renderExtras(); $("notes").value = "";
+  b64 = ""; est = null; answers = {}; extras = []; refDish = null; renderRef(); renderAgain(); renderExtras(); $("notes").value = "";
   $("photo").hidden = true; $("empty").hidden = false; $("result").hidden = true; $("go").disabled = true; status("");
   cur = new Date(); header(); show("day");
 });
+
+// ---------- eat again
+function renderRef() {
+  $("refPill").hidden = !refDish;
+  if (refDish) $("refName").textContent = refDish.title;
+  if (b64 || refDish) $("go").disabled = !b64;
+}
+$("refClear").addEventListener("click", () => { refDish = null; renderRef(); });
+function renderAgain() {
+  const list = dishes().slice(0, 12);
+  $("againBox").hidden = !list.length;
+  $("againList").replaceChildren(...list.map((m) => {
+    const pic = m.thumb ? el("img", { src: m.thumb, alt: "" }) : el("div", { className: "ph" });
+    const b = el("button", { className: "again", type: "button" }, [pic, el("span", { className: "an", textContent: m.title }), el("span", { className: "ak", textContent: r0(m.kcal) + " kcal" })]);
+    b.addEventListener("click", () => openAgain(m));
+    return b;
+  }));
+}
+function openAgain(m) {
+  $("agTitle").textContent = m.title;
+  $("agInfo").textContent = `${r0(m.kcal)} kcal · ${r0(m.protein_g)} g protein · eaten ${m.times}x, last on ${new Date(m.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}`;
+  $("agSheet").hidden = false;
+  $("agLog").onclick = () => {
+    const now = new Date(), h = now.getHours();
+    meals.push({ ...JSON.parse(JSON.stringify(m)), times: undefined, id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), meal: h < 11 ? "Breakfast" : h < 15 ? "Lunch" : h < 18 ? "Snack" : "Dinner", day: dayKey(now), at: now.getTime() });
+    saveMeals(); $("agSheet").hidden = true; cur = new Date(); header(); show("day");
+  };
+  $("agRef").onclick = () => { refDish = m; $("agSheet").hidden = true; renderRef(); if (!b64) $("cam").click(); };
+}
+$("agClose").addEventListener("click", () => { $("agSheet").hidden = true; });
 
 // ---------- my day
 function dayTotals(k) {
@@ -543,6 +606,8 @@ $("restoreFile").addEventListener("change", async (e) => {
       protein_g: r0(m.protein_g), carbs_g: r0(m.carbs_g), fat_g: r0(m.fat_g),
       items: Array.isArray(m.items) ? m.items.slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), kcal: r0(i.kcal) })) : [],
       thumb: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.thumb || "") ? m.thumb : "", day: m.day.slice(0, 10), at: Number(m.at) || Date.now(),
+      analysis: m.analysis && typeof m.analysis === "object" ? { verdict: String(m.analysis.verdict || ""), score: r0(m.analysis.score), positives: (Array.isArray(m.analysis.positives) ? m.analysis.positives : []).slice(0, 3).map(String), improvements: (Array.isArray(m.analysis.improvements) ? m.analysis.improvements : []).slice(0, 3).map(String), swap: String(m.analysis.swap || ""), advice: String(m.analysis.advice || "") } : null,
+      detail: m.detail && typeof m.detail === "object" ? { items: (Array.isArray(m.detail.items) ? m.detail.items : []).slice(0, 30).map((i) => ({ name: String(i.name || "").slice(0, 60), portion: String(i.portion || "").slice(0, 40), kcal: r0(i.kcal), p: r0(i.p), c: r0(i.c), f: r0(i.f) })), notes: String(m.detail.notes || "").slice(0, 300), answers: Object.fromEntries(Object.entries(m.detail.answers || {}).slice(0, 6).map(([q, x]) => [String(q).slice(0, 120), String(x).slice(0, 120)])), label: String(m.detail.label || "").slice(0, 400) } : undefined,
     }));
     meals = meals.concat(clean);
     if (!saveMeals()) { meals.forEach((m) => { m.thumb = ""; }); saveMeals(); }
@@ -580,5 +645,6 @@ const planner = initPlanner({
 });
 
 // ---------- start
+renderAgain(); renderRef();
 syncProfileUI(); renderPlan(); header(); backupInfo();
 if (!plan() && !apiKey && !meals.length) show("profile");
