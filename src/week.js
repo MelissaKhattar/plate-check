@@ -227,6 +227,9 @@ ${RULES}` }], MEAL);
     const groups = groceries();
     const left = groups.reduce((a, [, l]) => a + l.filter((i) => !checked.has(i.key)).length, 0);
     $("wkGroSum").textContent = `Grocery list for the week · ${left} to buy`;
+    const ticked = groups.flatMap(([, l]) => l).filter((i) => checked.has(i.key));
+    $("wkStock").hidden = !ticked.length;
+    $("wkStock").textContent = `Put ${ticked.length} ticked item${ticked.length === 1 ? "" : "s"} in my kitchen`;
     const home = groups.home.length ? [el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: "Already in your kitchen" }),
       ...groups.home.map((i) => el("div", { className: "gitem have" }, [el("span", { textContent: `${i.name} (${i.haveTxt})` })]))])] : [];
     $("wkGro").replaceChildren(...groups.map(([a, l]) => el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: a }), ...l.map((i, n) => {
@@ -241,6 +244,17 @@ ${RULES}` }], MEAL);
     const txt = $("wkTitle").textContent + "\n" + groceries().map(([a, l]) => a + ":\n" + l.filter((i) => !checked.has(i.key)).map((i) => "- " + gline(i)).join("\n")).join("\n");
     try { await navigator.clipboard.writeText(txt); $("wkCopy").textContent = "Copied ✓"; } catch { if (navigator.share) navigator.share({ text: txt }).catch(() => {}); }
     setTimeout(() => { $("wkCopy").textContent = "Copy list"; }, 1500);
+  });
+  // after shopping: ticked items go into the stock once (they then drop off the list, so a second tap adds nothing)
+  $("wkStock").addEventListener("click", () => {
+    const checked = new Set(week.checked || []);
+    const items = groceries().flatMap(([, l]) => l).filter((i) => checked.has(i.key));
+    if (!items.length) return;
+    const fridge = ["Produce", "Meat & fish", "Dairy & eggs"];
+    kitchen.add(items.map((i) => ({ name: i.name, amount: i.amount, unit: i.unit, where: i.aisle === "Frozen" ? "Freezer" : fridge.includes(i.aisle) ? "Fridge" : "Cupboard",
+      spoil: i.aisle === "Meat & fish" ? "use soon" : fridge.includes(i.aisle) || i.aisle === "Bakery" ? "this week" : "keeps" })));
+    week.checked = [...checked].filter((k) => !items.some((i) => i.key === k));
+    store.set("pc-week", week); render();
   });
   $("wkGo").addEventListener("click", makeWeek);
   $("wkNew").addEventListener("click", () => { if (confirm("Start a new week plan? The current one will be replaced.")) { week = null; store.set("pc-week", null); render(); } });

@@ -182,7 +182,7 @@ questions: at most 4 short questions about things you really can't tell from the
   render();
 
   return {
-    all: () => stock, have, anyUnit, deduct, deductPortions, text, qty, unitOf, onChange: (f) => listeners.push(f),
+    all: () => stock, have, anyUnit, add, deduct, deductPortions, text, qty, unitOf, onChange: (f) => listeners.push(f),
     replace(list) { stock = (list || []).map(cleanItem).filter((i) => i.name); save(); },
   };
 }
