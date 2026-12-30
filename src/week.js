@@ -1,6 +1,6 @@
 // Weekly meal plan: 7 days of meals that fit the daily targets, with one combined grocery list.
 export function initWeek(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho, hasMeal } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho, hasMeal, kitchen } = d;
   const pad = (n) => String(n).padStart(2, "0");
   const keyOf = (dt) => dt.getFullYear() + "-" + pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
   const fromKey = (k) => { const [y, m, dd] = k.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -159,12 +159,23 @@ ${RULES}` }], MEAL);
   const gline = (i) => [...qty(i), i.name].filter(Boolean).join(" ");
   function groceries() {
     const map = new Map();
-    for (const dd of week.days) for (const m of dd.meals) for (const i of m.ingredients) {
+    for (const dd of week.days) for (const m of dd.meals) if (!m.cooked) for (const i of m.ingredients) {
       const k = i.name + "|" + i.unit;
-      const cur = map.get(k) || { ...i, amount: 0, uses: new Set() };
+      const cur = map.get(k) || { ...i, key: k, amount: 0, uses: new Set() };
       cur.amount += i.amount; cur.uses.add(m.name); map.set(k, cur);
     }
-    return AISLES.map((a) => [a, [...map.values()].filter((i) => i.aisle === a).sort((x, y) => x.name.localeCompare(y.name))]).filter(([, l]) => l.length);
+    // take off what's already in the kitchen
+    for (const i of map.values()) {
+      const [a, u] = kitchen.unitOf(i.amount, i.unit), h = kitchen.have(i.name, u);
+      i.need = i.amount; i.note = "";
+      if (h) { i.need = Math.max(0, a - h); if (i.need) { i.amount = i.need; i.unit = u; i.note = "you have " + kitchen.qty(h, u); } }
+      else { const s = kitchen.anyUnit(i.name); if (s) { if (/^(tbsp|tsp|pinch|dash|clove|cloves)$/.test(i.unit)) i.need = 0; else i.note = "you have " + kitchen.qty(s.amount, s.unit); } }
+      if (!i.need) i.haveTxt = (h ? kitchen.qty(h, u) : "some") + " at home";
+    }
+    const all = [...map.values()].sort((x, y) => x.name.localeCompare(y.name));
+    const buy = AISLES.map((a) => [a, all.filter((i) => i.aisle === a && i.need)]).filter(([, l]) => l.length);
+    buy.home = all.filter((i) => !i.need);
+    return buy;
   }
 
   // ---------- view
@@ -195,7 +206,7 @@ ${RULES}` }], MEAL);
       open.addEventListener("click", () => {
         const src = m.leftover ? week.days.flatMap((x) => x.meals).find((y) => y.name === m.name && !y.leftover) || m : m;
         openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src,
-          recipe: src.recipe || null, onRecipe: (r) => { src.recipe = r; store.set("pc-week", week); } });
+          recipe: src.recipe || null, onRecipe: (r) => { src.recipe = r; store.set("pc-week", week); }, onSave: () => store.set("pc-week", week) });
       });
       const ch = el("button", { className: "btn sec", type: "button", textContent: "Change" });
       ch.addEventListener("click", () => openEdit(sel, mi));
@@ -204,30 +215,36 @@ ${RULES}` }], MEAL);
       // eaten state lives on the planned meal and points at the logged entry; delete that entry and the button comes back
       const eaten = hasMeal(m.eatenId);
       const ate = el("button", { className: "btn soft", type: "button", textContent: eaten ? "Eaten ✓" : "I ate this", disabled: eaten });
-      ate.addEventListener("click", () => { if (hasMeal(m.eatenId)) return; m.eatenId = logPlanned(m); store.set("pc-week", week); render(); });
+      ate.addEventListener("click", () => { if (hasMeal(m.eatenId)) return; m.eatenId = logPlanned(m);
+        // cooking takes the whole dish (both portions, leftovers too) off the stock, once; eating leftovers takes nothing
+        const cook = m.leftover ? null : m; if (cook && !cook.cooked && cook.ingredients.length) { kitchen.deduct(cook.ingredients); cook.cooked = true; }
+        store.set("pc-week", week); render(); });
       return el("div", { className: "wmeal" }, [open, el("div", { className: "row", style: "margin-top:8px" }, [ch, sw, ate])]);
     }));
     $("wkTips").replaceChildren(...(week.tips || []).map((t) => el("div", { className: "tip good" }, [el("div", { textContent: t })])));
     // groceries
     const checked = new Set(week.checked || []);
     const groups = groceries();
-    const left = groups.reduce((a, [, l]) => a + l.filter((i) => !checked.has(i.name + "|" + i.unit)).length, 0);
+    const left = groups.reduce((a, [, l]) => a + l.filter((i) => !checked.has(i.key)).length, 0);
     $("wkGroSum").textContent = `Grocery list for the week · ${left} to buy`;
+    const home = groups.home.length ? [el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: "Already in your kitchen" }),
+      ...groups.home.map((i) => el("div", { className: "gitem have" }, [el("span", { textContent: `${i.name} (${i.haveTxt})` })]))])] : [];
     $("wkGro").replaceChildren(...groups.map(([a, l]) => el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: a }), ...l.map((i, n) => {
-      const id = "wg" + a.replace(/\W/g, "") + n, k = i.name + "|" + i.unit;
+      const id = "wg" + a.replace(/\W/g, "") + n, k = i.key;
       const cb = el("input", { type: "checkbox", id, checked: checked.has(k) });
       cb.addEventListener("change", () => { cb.checked ? checked.add(k) : checked.delete(k); week.checked = [...checked]; store.set("pc-week", week); render(); });
-      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) })]);
-    })])));
+      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") })]);
+    })])), ...home);
   }
   $("wkCopy").addEventListener("click", async () => {
     const checked = new Set(week.checked || []);
-    const txt = $("wkTitle").textContent + "\n" + groceries().map(([a, l]) => a + ":\n" + l.filter((i) => !checked.has(i.name + "|" + i.unit)).map((i) => "- " + gline(i)).join("\n")).join("\n");
+    const txt = $("wkTitle").textContent + "\n" + groceries().map(([a, l]) => a + ":\n" + l.filter((i) => !checked.has(i.key)).map((i) => "- " + gline(i)).join("\n")).join("\n");
     try { await navigator.clipboard.writeText(txt); $("wkCopy").textContent = "Copied ✓"; } catch { if (navigator.share) navigator.share({ text: txt }).catch(() => {}); }
     setTimeout(() => { $("wkCopy").textContent = "Copy list"; }, 1500);
   });
   $("wkGo").addEventListener("click", makeWeek);
   $("wkNew").addEventListener("click", () => { if (confirm("Start a new week plan? The current one will be replaced.")) { week = null; store.set("pc-week", null); render(); } });
+  kitchen.onChange(() => { if (week && !$("wkView").hidden) render(); });
   render();
   return { get: () => week, render, both, partnerChanged: whoSync };
 }

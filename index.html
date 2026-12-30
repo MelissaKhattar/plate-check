@@ -202,7 +202,7 @@ nav .tab{font-size:12px}
 .picked{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;background:var(--grnL);border-radius:14px;padding:6px 6px 6px 12px;margin-top:10px}
 .picked .n{font-weight:700;font-size:15px}
 .picked .stepper{gap:6px;font-size:14px}.picked .btn.step{width:36px;min-height:36px;font-size:18px}
-.seg{display:grid;grid-template-columns:1fr 1fr;background:#e6ede4;border-radius:14px;padding:4px;margin-top:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr 1fr;background:#e6ede4;border-radius:14px;padding:4px;margin-top:8px}
 .seg button{all:unset;text-align:center;padding:11px 0;border-radius:11px;font-weight:700;color:var(--mut);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #1f2d2722}
 .wdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
@@ -216,6 +216,14 @@ nav .tab{font-size:12px}
 .wmain:focus-visible{outline:3px solid var(--pch)}
 .pic.wpic{aspect-ratio:1;border-radius:14px}
 .wp2{font-size:13px;color:var(--mut);margin-top:2px}
+.krow{display:grid;grid-template-columns:minmax(0,1fr) 64px 52px 36px;gap:6px;align-items:center;padding:4px 0}
+.krow input{min-height:40px;padding:6px 8px;font-size:15px}
+.kaddrow{grid-template-columns:minmax(0,1fr) 64px 52px}
+.kn{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ktag{font-size:11px;font-weight:700;color:#b5562f;background:var(--pchL);border-radius:999px;padding:1px 8px;align-self:flex-start}
+.ktag.q{color:var(--mut);background:#eef2ec}
+.gitem.have span{color:var(--mut)}
+#kiNewWhere{min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);padding:0 10px;font:inherit;flex:none;width:auto}
 .wslot{font-size:12px;font-weight:700;color:var(--grnD);text-transform:none}
 .gro summary{cursor:pointer;list-style:none}.gro summary::-webkit-details-marker{display:none}
 .gro summary::after{content:"▾";float:right;color:var(--mut)}
@@ -271,6 +279,7 @@ nav .tab{font-size:12px}
     <div class="sub"><div id="extras" class="extras"></div>
       <div class="row" style="margin-top:6px"><button class="btn soft" id="addPack" type="button">+ Photo of packaging or label</button></div>
       <div class="row"><button class="btn sec" id="redo" type="button">Re-estimate</button></div></div>
+    <label class="gitem" id="fromStockRow" hidden style="margin-top:10px"><input type="checkbox" id="fromStock"><span>I made this at home: take it from my kitchen stock</span></label>
     <div class="row"><button class="btn pri big" id="save" type="button">Add to my day</button></div>
   </section>
 </section>
@@ -313,7 +322,7 @@ nav .tab{font-size:12px}
 <!-- ================= PLAN ================= -->
 <section id="v-plan" hidden>
  <div id="plMain">
-  <div class="seg" role="tablist"><button type="button" id="segWeek" aria-pressed="true">My week</button><button type="button" id="segFind" aria-pressed="false">Find a dish</button></div>
+  <div class="seg" role="tablist"><button type="button" id="segWeek" aria-pressed="true">My week</button><button type="button" id="segFind" aria-pressed="false">Find a dish</button><button type="button" id="segKitchen" aria-pressed="false">Kitchen</button></div>
 
   <div id="wkMode">
    <div id="wkSetup">
@@ -370,6 +379,38 @@ nav .tab{font-size:12px}
     <p class="fine" style="margin:10px 2px 0">Photos show the type of dish and come from Wikipedia, so yours may look a little different.</p>
   </div>
   <div id="plSavedBox" hidden><h2>Saved recipes</h2><div class="dgrid" id="plSaved"></div></div>
+  </div>
+
+  <div id="kiMode" hidden>
+   <div class="card">
+    <h3>What's in your kitchen</h3>
+    <p class="explain" style="margin-top:0">Take photos of a shelf or cupboard. Claude lists what it sees and asks about anything unclear. Plans then use what you have, and the grocery list only shows what's missing.</p>
+    <label>Where</label>
+    <div class="chips" id="kiWhere"><button class="chip" type="button">Fridge</button><button class="chip" type="button">Freezer</button><button class="chip" type="button">Cupboard</button></div>
+    <div id="kiShots" class="extras" style="margin-top:8px"></div>
+    <div class="row"><button class="btn soft" id="kiCamBtn" type="button">Take photo</button><button class="btn sec" id="kiLibBtn" type="button">Choose photos</button></div>
+    <input type="file" id="kiCam" accept="image/*" capture="environment"><input type="file" id="kiLib" accept="image/*" multiple>
+    <div class="row"><button class="btn pri big" id="kiGo" type="button" disabled>Find what's there</button></div>
+   </div>
+   <div class="status" id="kiStatus" hidden></div>
+   <div class="card" id="kiReview" hidden>
+    <h3>Check what Claude found</h3>
+    <div id="kiQs"></div>
+    <div class="row"><button class="btn sec" id="kiRecheck" type="button" hidden>Update with my answers</button></div>
+    <div id="kiFound"></div>
+    <div class="row"><button class="btn pri big" id="kiAdd" type="button">Add to my stock</button></div>
+    <div class="row"><button class="btn sec" id="kiDiscard" type="button">Discard</button></div>
+   </div>
+   <div class="card">
+    <div class="servrow"><h3 style="margin:0">My stock</h3><span class="explain" id="kiCount" style="margin:0"></span></div>
+    <p class="explain" id="kiEmpty">Nothing yet. Scan your fridge or add items below.</p>
+    <div id="kiList"></div>
+    <label for="kiNewName">Add by hand</label>
+    <div class="krow kaddrow"><input type="text" id="kiNewName" placeholder="e.g. eggs"><input type="number" id="kiNewAmt" inputmode="decimal" step="any" placeholder="6" class="kamt"><input type="text" id="kiNewUnit" placeholder="pcs" class="kunit"></div>
+    <div class="row"><select id="kiNewWhere" aria-label="Where"><option>Fridge</option><option>Freezer</option><option>Cupboard</option></select><button class="btn soft" id="kiNewAdd" type="button">Add</button></div>
+    <p class="fine" style="margin:10px 0 0">Amounts are estimates. Fix any number by tapping it. Cooking a planned meal takes its ingredients off this list.</p>
+    <div class="row"><button class="btn sec" id="kiClear" type="button">Empty the list</button></div>
+   </div>
   </div>
 
   <div class="card" id="prefsCard">
@@ -501,6 +542,6 @@ nav .tab{font-size:12px}
   <button class="tab" role="tab" data-tab="plan" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2 1-3 4-3 8h3"/></svg>Plan</button>
   <button class="tab" role="tab" data-tab="profile" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</button>
 </nav>
-<script src="app.js?v=527b178a"></script>
+<script src="app.js?v=21cfac6f"></script>
 </body>
 </html>

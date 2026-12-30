@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { initPlanner } from "./planner.js";
+import { initKitchen } from "./kitchen.js";
 
 const MODEL = "claude-opus-5-5";
 const $ = (id) => document.getElementById(id);
@@ -396,6 +397,8 @@ $("save").addEventListener("click", () => {
       label: String(est.label_facts || "").slice(0, 400) || (refDish && refDish.detail ? refDish.detail.label || "" : "") },
     analysis: est.verdict ? { verdict: est.verdict, score: r0(est.score), positives: (est.positives || []).slice(0, 3).map(String), improvements: (est.improvements || []).slice(0, 3).map(String), swap: String(est.swap || ""), advice: String(est.advice || "") } : null,
   };
+  if (!$("fromStockRow").hidden && $("fromStock").checked) kitchen.deductPortions(est.items);
+  $("fromStock").checked = false;
   meals.push(entry);
   if (!saveMeals()) {
     const cut = Date.now() - 30 * 864e5; meals.forEach((m) => { if (m.at < cut) m.thumb = ""; });
@@ -663,7 +666,7 @@ function backupInfo() {
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
 }
 async function backup() {
-  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, profile2, goalOverride, burned, recipes: planner.getSaved(), meals });
+  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, profile2, stock: kitchen.all(), goalOverride, burned, recipes: planner.getSaved(), meals });
   const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
   const file = new File([data], name, { type: "application/json" });
   try {
@@ -706,6 +709,7 @@ $("restoreFile").addEventListener("change", async (e) => {
       for (const k of ["age", "height", "weight", "act", "own"]) if (d.profile2[k] !== "" && isFinite(+d.profile2[k])) p[k] = +d.profile2[k];
       profile2 = p; store.set("pc-profile2", profile2); syncP2();
     }
+    if (Array.isArray(d.stock) && d.stock.length && !kitchen.all().length) kitchen.replace(d.stock.slice(0, 300));
     if (d.burned && typeof d.burned === "object") { for (const [k, v] of Object.entries(d.burned)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(+v) && burned[k] === undefined) burned[k] = r0(v); store.set("pc-burn", burned); }
     if (Array.isArray(d.recipes) && d.recipes.length) {
       const names = new Set(planner.getSaved().map((x) => x.name));
@@ -719,8 +723,13 @@ $("restoreFile").addEventListener("change", async (e) => {
   } catch (err) { $("bkInfo").textContent = "Could not restore: " + (err.message || "the file could not be read."); }
 });
 
+// ---------- kitchen stock
+const kitchen = initKitchen({ $, el, r0, ask, friendlyError, store, decodeSmall, toJpeg });
+const stockRow = () => { $("fromStockRow").hidden = !kitchen.all().length; };
+kitchen.onChange(stockRow); stockRow();
+
 // ---------- planner
-const planner = initPlanner({
+const planner = initPlanner({ kitchen,
   $, el, r0, ask, friendlyError, profileLine, store, show,
   remainingToday: () => target() - dayTotals(dayKey(new Date())).k,
   targetFor: (k) => target(k),

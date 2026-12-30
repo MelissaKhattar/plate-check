@@ -3,7 +3,7 @@
 import { initWeek } from "./week.js";
 
 export function initPlanner(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, remainingToday, store, logServing, show, targetFor } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, remainingToday, store, logServing, show, targetFor, kitchen } = d;
 
   const sel = { meal: "", time: "", cuisine: "Any", diet: new Set(), fit: false };
   let servings = 2, ideas = [], current = null, curServings = 2, cookIdx = 0;
@@ -76,7 +76,8 @@ export function initPlanner(d) {
     servings: () => servings,
     dislike: (n) => { n = String(n).trim().slice(0, 60); if (n && !dislikes.includes(n)) { dislikes = [n, ...dislikes].slice(0, 30); store.set("pc-dislikes", dislikes); renderDislikes(); } },
     text: () => [`Cuisine: ${sel.cuisine}.`, sel.diet.size ? "Must be: " + [...sel.diet].join(", ") + "." : "", $("plIngr").value.trim() ? "Ingredients to use or avoid: " + $("plIngr").value.trim() + "." : "",
-      dislikes.length ? "They don't like these, so never suggest them or anything very close: " + dislikes.join("; ") + "." : ""].filter(Boolean).join(" "),
+      dislikes.length ? "They don't like these, so never suggest them or anything very close: " + dislikes.join("; ") + "." : "",
+      kitchen.text()].filter(Boolean).join(" "),
   };
   try { const p = store.get("pc-planprefs", null); if (p) { sel.cuisine = p.cuisine || "Any"; sel.diet = new Set(p.diet || []); $("plIngr").value = p.ingr || ""; servings = p.servings || 2; } } catch {}
   const savePrefs = () => store.set("pc-planprefs", { cuisine: sel.cuisine, diet: [...sel.diet], ingr: $("plIngr").value, servings });
@@ -187,7 +188,22 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
       setTimeout(() => { copy.textContent = "Copy grocery list"; }, 1500);
     });
     const logBtn = el("button", { className: "btn pri big", type: "button", textContent: "I ate this: add 1 serving to my day" });
-    logBtn.addEventListener("click", () => { logServing(r, current.image_query); logBtn.textContent = "Added ✓"; logBtn.disabled = true; });
+    const P = current.planned;
+    if (P && d.hasMeal(P.eatenId)) { logBtn.textContent = "Eaten ✓"; logBtn.disabled = true; }
+    logBtn.addEventListener("click", () => {
+      let taken = [];
+      if (P) {
+        // a meal from the week plan: same eaten state as its button in the plan, cooked once
+        if (d.hasMeal(P.eatenId)) return;
+        P.eatenId = logServing({ name: P.name, nutrition_per_serving: { kcal: P.kcal, protein_g: P.protein_g, carbs_g: P.carbs_g, fat_g: P.fat_g } }, current.image_query);
+        if (!P.cooked && P.ingredients.length) { taken = kitchen.deduct(P.ingredients); P.cooked = true; }
+        if (current.onSave) current.onSave();
+      } else {
+        logServing(r, current.image_query);
+        taken = kitchen.deduct(r.ingredients, curServings / Math.max(1, r.servings || 1));
+      }
+      logBtn.textContent = "Added ✓" + (taken.length ? " · taken from your stock" : ""); logBtn.disabled = true;
+    });
     const cook = el("button", { className: "btn pri big", type: "button", textContent: "Start cooking" });
     cook.addEventListener("click", () => { cookIdx = 0; renderCook(); $("cook").hidden = false; document.body.style.overflow = "hidden"; });
 
@@ -241,13 +257,17 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   // ---------- modes: weekly plan or a single dish
   const mode = (m) => {
     $("segWeek").setAttribute("aria-pressed", String(m === "week")); $("segFind").setAttribute("aria-pressed", String(m === "find"));
-    $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find";
-    $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
+    $("segKitchen").setAttribute("aria-pressed", String(m === "kitchen"));
+    $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find"; $("kiMode").hidden = m !== "kitchen";
+    $("prefsCard").hidden = m === "kitchen";
+    if (m !== "kitchen") $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
+    if (m === "week" && wk) wk.render();
     servRowSync();
     store.set("pc-planmode", m);
   };
   $("segWeek").addEventListener("click", () => mode("week"));
   $("segFind").addEventListener("click", () => mode("find"));
+  $("segKitchen").addEventListener("click", () => mode("kitchen"));
   const AISLES_ALL = AISLES;
   // in the week plan with two people, portions come from both targets, so the people stepper is hidden
   let wk = null;
@@ -255,7 +275,7 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
     baseTarget: d.baseTarget, partner: d.partner, onWho: () => servRowSync(),
     openRecipe: (x) => openRecipe(x),
-    hasMeal: d.hasMeal,
+    hasMeal: d.hasMeal, kitchen,
     logPlanned: (m) => logServing({ name: m.name, nutrition_per_serving: { kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g } }, m.image_query),
   });
   mode(store.get("pc-planmode", "week"));
