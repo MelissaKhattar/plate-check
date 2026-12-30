@@ -255,10 +255,11 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
     baseTarget: d.baseTarget, partner: d.partner, onWho: () => servRowSync(),
     openRecipe: (x) => openRecipe(x),
+    hasMeal: d.hasMeal,
     logPlanned: (m) => logServing({ name: m.name, nutrition_per_serving: { kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g } }, m.image_query),
   });
   mode(store.get("pc-planmode", "week"));
 
   servRowSync();
-  return { partnerChanged: () => wk.partnerChanged(), getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
+  return { refresh: () => { if (!$("wkMode").hidden) wk.render(); }, partnerChanged: () => wk.partnerChanged(), getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
 }

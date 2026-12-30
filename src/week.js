@@ -1,6 +1,6 @@
 // Weekly meal plan: 7 days of meals that fit the daily targets, with one combined grocery list.
 export function initWeek(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho, hasMeal } = d;
   const pad = (n) => String(n).padStart(2, "0");
   const keyOf = (dt) => dt.getFullYear() + "-" + pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
   const fromKey = (k) => { const [y, m, dd] = k.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -201,8 +201,10 @@ ${RULES}` }], MEAL);
       ch.addEventListener("click", () => openEdit(sel, mi));
       const sw = el("button", { className: "btn sec", type: "button", textContent: "Swap" });
       sw.addEventListener("click", () => replaceMeal(sel, mi, ""));
-      const ate = el("button", { className: "btn soft", type: "button", textContent: "I ate this" });
-      ate.addEventListener("click", () => { logPlanned(m); ate.textContent = "Added ✓"; ate.disabled = true; });
+      // eaten state lives on the planned meal and points at the logged entry; delete that entry and the button comes back
+      const eaten = hasMeal(m.eatenId);
+      const ate = el("button", { className: "btn soft", type: "button", textContent: eaten ? "Eaten ✓" : "I ate this", disabled: eaten });
+      ate.addEventListener("click", () => { if (hasMeal(m.eatenId)) return; m.eatenId = logPlanned(m); store.set("pc-week", week); render(); });
       return el("div", { className: "wmeal" }, [open, el("div", { className: "row", style: "margin-top:8px" }, [ch, sw, ate])]);
     }));
     $("wkTips").replaceChildren(...(week.tips || []).map((t) => el("div", { className: "tip good" }, [el("div", { textContent: t })])));

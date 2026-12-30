@@ -75,10 +75,12 @@ const target = (k) => dayTarget(k).kcal;
 const proteinTarget = () => { const p = plan(); return p ? p.protein : 0; };
 
 // ---------- tabs
+let refreshPlan = () => {};
 function show(tab) {
   for (const t of ["add", "day", "plan", "profile"]) $("v-" + t).hidden = t !== tab;
   document.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
   if (tab === "day") renderDay();
+  if (tab === "plan") refreshPlan();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
@@ -724,16 +726,20 @@ const planner = initPlanner({
   targetFor: (k) => target(k),
   baseTarget: () => { const p = plan(); return goalOverride >= 1000 ? goalOverride : p ? p.kcal : 2000; },
   partner,
+  hasMeal: (id) => !!id && meals.some((m) => m.id === id),
   logServing(r, imageQuery) {
     const n = r.nutrition_per_serving, now = new Date();
     const hrs = now.getHours();
-    meals.push({ id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6), title: String(r.name).slice(0, 80), meal: hrs < 11 ? "Breakfast" : hrs < 15 ? "Lunch" : hrs < 18 ? "Snack" : "Dinner",
+    const id = now.getTime().toString(36) + Math.random().toString(36).slice(2, 6);
+    meals.push({ id, title: String(r.name).slice(0, 80), meal: hrs < 11 ? "Breakfast" : hrs < 15 ? "Lunch" : hrs < 18 ? "Snack" : "Dinner",
       kcal: r0(n.kcal), protein_g: r0(n.protein_g), carbs_g: r0(n.carbs_g), fat_g: r0(n.fat_g), items: [{ name: String(r.name).slice(0, 60), kcal: r0(n.kcal) }], thumb: "", day: dayKey(now), at: now.getTime(), analysis: null, source: "recipe" });
     saveMeals(); header();
+    return id;
   },
 });
 
 // ---------- start
 renderAgain(); renderRef();
+refreshPlan = () => planner.refresh();
 syncProfileUI(); syncP2(); renderPlan(); header(); backupInfo();
 if (!plan() && !apiKey && !meals.length) show("profile");
