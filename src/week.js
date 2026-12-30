@@ -194,7 +194,8 @@ ${RULES}` }], MEAL);
         ...(P ? [el("div", { className: "wp2", textContent: `${P.name} ${Math.round(m.kcal * P.f)} kcal · ${Math.round(m.protein_g * P.f)} g protein (${P.f}× your portion)` })] : [])])]);
       open.addEventListener("click", () => {
         const src = m.leftover ? week.days.flatMap((x) => x.meals).find((y) => y.name === m.name && !y.leftover) || m : m;
-        openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src });
+        openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src,
+          recipe: src.recipe || null, onRecipe: (r) => { src.recipe = r; store.set("pc-week", week); } });
       });
       const ch = el("button", { className: "btn sec", type: "button", textContent: "Change" });
       ch.addEventListener("click", () => openEdit(sel, mi));

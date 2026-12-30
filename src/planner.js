@@ -145,7 +145,7 @@ image_query: the plain English name of the dish type as a Wikipedia article woul
   async function openRecipe(x) {
     current = { ...x }; curServings = servings;
     showRecipeView();
-    if (x.recipe) { renderRecipe(); return; }
+    if (x.recipe) { if (x.planned) curServings = x.recipe.servings || servings; renderRecipe(); return; }
     $("rcBody").replaceChildren(el("p", { className: "explain", textContent: "Writing the full recipe…" }));
     try {
       const r = await ask([{ type: "text", text: `Write the full recipe for "${x.name}" (${x.description}) for ${servings} servings, as a well-tested home recipe like those on popular recipe sites.
@@ -156,6 +156,8 @@ Steps: 4 to 8 clear steps, each with a 2 to 5 word title, one to three sentences
 Nutrition per serving including fibre, sugar, saturated fat and salt, calculated from the ingredients.
 tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in protein).` }], RECIPE);
       current.recipe = r; x.recipe = r;
+      if (x.planned) curServings = r.servings || servings;
+      if (x.onRecipe) x.onRecipe(r); // the week plan keeps it, so reopening costs nothing
       renderRecipe();
     } catch (err) { $("rcBody").replaceChildren(el("div", { className: "status err", textContent: friendlyError(err) })); }
   }
