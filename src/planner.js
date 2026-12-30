@@ -61,9 +61,22 @@ export function initPlanner(d) {
         difficulty: { type: "string", enum: ["easy", "medium", "hard"] }, kcal: { type: "integer" }, protein_g: { type: "integer" }, carbs_g: { type: "integer" }, fat_g: { type: "integer" },
         image_query: { type: "string" }, why: { type: "string" } } } } },
   };
+  // dishes and foods she said she doesn't like; every planner prompt avoids them
+  let dislikes = store.get("pc-dislikes", []);
+  function renderDislikes() {
+    $("dislikeBox").hidden = !dislikes.length;
+    $("dislikes").replaceChildren(...dislikes.map((n) => {
+      const c = el("button", { className: "chip", type: "button", textContent: n + " ×" });
+      c.addEventListener("click", () => { dislikes = dislikes.filter((x) => x !== n); store.set("pc-dislikes", dislikes); renderDislikes(); });
+      return c;
+    }));
+  }
+  renderDislikes();
   const prefs = {
     servings: () => servings,
-    text: () => [`Cuisine: ${sel.cuisine}.`, sel.diet.size ? "Must be: " + [...sel.diet].join(", ") + "." : "", $("plIngr").value.trim() ? "Ingredients to use or avoid: " + $("plIngr").value.trim() + "." : ""].filter(Boolean).join(" "),
+    dislike: (n) => { n = String(n).trim().slice(0, 60); if (n && !dislikes.includes(n)) { dislikes = [n, ...dislikes].slice(0, 30); store.set("pc-dislikes", dislikes); renderDislikes(); } },
+    text: () => [`Cuisine: ${sel.cuisine}.`, sel.diet.size ? "Must be: " + [...sel.diet].join(", ") + "." : "", $("plIngr").value.trim() ? "Ingredients to use or avoid: " + $("plIngr").value.trim() + "." : "",
+      dislikes.length ? "They don't like these, so never suggest them or anything very close: " + dislikes.join("; ") + "." : ""].filter(Boolean).join(" "),
   };
   try { const p = store.get("pc-planprefs", null); if (p) { sel.cuisine = p.cuisine || "Any"; sel.diet = new Set(p.diet || []); $("plIngr").value = p.ingr || ""; servings = p.servings || 2; } } catch {}
   const savePrefs = () => store.set("pc-planprefs", { cuisine: sel.cuisine, diet: [...sel.diet], ingr: $("plIngr").value, servings });
@@ -228,16 +241,22 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
     $("segWeek").setAttribute("aria-pressed", String(m === "week")); $("segFind").setAttribute("aria-pressed", String(m === "find"));
     $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find";
     $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
+    servRowSync();
     store.set("pc-planmode", m);
   };
   $("segWeek").addEventListener("click", () => mode("week"));
   $("segFind").addEventListener("click", () => mode("find"));
   const AISLES_ALL = AISLES;
-  const wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
+  // in the week plan with two people, portions come from both targets, so the people stepper is hidden
+  let wk = null;
+  function servRowSync() { $("servRow").hidden = !$("wkMode").hidden && !!(wk && wk.both()); }
+  wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
+    baseTarget: d.baseTarget, partner: d.partner, onWho: () => servRowSync(),
     openRecipe: (x) => openRecipe(x),
     logPlanned: (m) => logServing({ name: m.name, nutrition_per_serving: { kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g } }, m.image_query),
   });
   mode(store.get("pc-planmode", "week"));
 
-  return { getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
+  servRowSync();
+  return { partnerChanged: () => wk.partnerChanged(), getSaved: () => saved, setSaved: (list) => { saved = list; store.set("pc-recipes", saved.slice(0, 40)); renderSaved(); } };
 }

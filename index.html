@@ -215,6 +215,7 @@ nav .tab{font-size:12px}
 .wmain{all:unset;cursor:pointer;display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:center;width:100%}
 .wmain:focus-visible{outline:3px solid var(--pch)}
 .pic.wpic{aspect-ratio:1;border-radius:14px}
+.wp2{font-size:13px;color:var(--mut);margin-top:2px}
 .wslot{font-size:12px;font-weight:700;color:var(--grnD);text-transform:none}
 .gro summary{cursor:pointer;list-style:none}.gro summary::-webkit-details-marker{display:none}
 .gro summary::after{content:"▾";float:right;color:var(--mut)}
@@ -320,6 +321,9 @@ nav .tab{font-size:12px}
       <h3>Plan your week</h3>
       <label>Meals to plan each day</label>
       <div class="chips" data-wk="slots"><button class="chip" type="button">Breakfast</button><button class="chip" type="button">Lunch</button><button class="chip" type="button">Dinner</button><button class="chip" type="button">Snack</button></div>
+      <div id="wkWhoBox"><label>Who eats</label>
+      <div class="chips" data-wk="who"><button class="chip" type="button">Just me</button><button class="chip" type="button" id="wkWho2">Both of us</button></div>
+      <p class="explain" id="wkWhoInfo" style="margin:6px 0 0"></p></div>
       <label>Start</label>
       <div class="chips" data-wk="start"><button class="chip" type="button">Today</button><button class="chip" type="button">Next Monday</button></div>
       <label>Weeknight cooking time</label>
@@ -376,7 +380,8 @@ nav .tab{font-size:12px}
     <div class="chips" data-pl="diet"><button class="chip" type="button">High protein</button><button class="chip" type="button">Vegetarian</button><button class="chip" type="button">Vegan</button><button class="chip" type="button">Low carb</button><button class="chip" type="button">Dairy-free</button><button class="chip" type="button">Gluten-free</button></div>
     <label for="plIngr">Ingredients to use or avoid <span class="opt">(optional)</span></label>
     <input type="text" id="plIngr" placeholder="e.g. use chicken and spinach, no mushrooms">
-    <div class="servrow" style="margin-top:14px"><span style="color:var(--mut);font-size:14px">Cooking for</span>
+    <div id="dislikeBox" hidden><label>Not for you <span class="opt">(tap to bring back)</span></label><div class="chips" id="dislikes"></div></div>
+    <div class="servrow" id="servRow" style="margin-top:14px"><span style="color:var(--mut);font-size:14px">Cooking for</span>
       <div class="stepper"><button class="btn sec step" id="plMinus" type="button" aria-label="Fewer people">−</button><span id="plServ"></span><button class="btn sec step" id="plPlus" type="button" aria-label="More people">+</button></div></div>
   </div>
  </div>
@@ -401,6 +406,16 @@ nav .tab{font-size:12px}
     <button class="btn pri big" id="agLog" type="button">Add to today</button>
     <button class="btn soft big" id="agRef" type="button" style="margin-top:10px">Take a photo, use this as the base</button>
     <button class="btn sec big" id="agClose" type="button" style="margin-top:10px">Cancel</button>
+  </div>
+</div>
+<div class="sheet" id="edSheet" hidden role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <div class="sheetIn">
+    <div class="servrow"><h3 id="edTitle" style="margin:0"></h3><button class="x" id="edClose" type="button" aria-label="Close">×</button></div>
+    <label for="edText">What should change?</label>
+    <input type="text" id="edText" placeholder="e.g. no mushrooms, use salmon, less spicy">
+    <button class="btn pri big" id="edGo" type="button" style="margin-top:10px">Change this meal</button>
+    <button class="btn soft big" id="edDislike" type="button" style="margin-top:10px">I don't like it: replace it and don't suggest it again</button>
+    <button class="btn sec big" id="edRemove" type="button" style="margin-top:10px">Remove from the plan</button>
   </div>
 </div>
 <div class="cook" id="cook" hidden role="dialog" aria-modal="true" aria-label="Cooking steps">
@@ -428,6 +443,25 @@ nav .tab{font-size:12px}
     <div class="chips" data-pf="goal"><button class="chip" type="button" data-v="lose">Lose weight</button><button class="chip" type="button" data-v="keep">Stay the same</button><button class="chip" type="button" data-v="gain">Gain weight</button></div>
     <div id="paceBox"><label>How fast?</label>
     <div class="chips" data-pf="pace"><button class="chip" type="button" data-v="0.25">Gentle, 0.25 kg a week</button><button class="chip" type="button" data-v="0.5">Steady, 0.5 kg a week</button><button class="chip" type="button" data-v="0.75">Fast, 0.75 kg a week</button></div></div>
+  </div>
+
+  <div class="card" id="p2Card">
+    <h3>Someone you cook for <span class="opt">(optional)</span></h3>
+    <p class="explain" style="margin-top:0">Fill this in and the week plan gives them their own portion and calories from the same meals.</p>
+    <label for="p2Name">Name</label><input type="text" id="p2Name" maxlength="20" placeholder="e.g. Sam">
+    <label>Sex</label>
+    <div class="chips" data-p2="sex"><button class="chip" type="button" data-v="f">Female</button><button class="chip" type="button" data-v="m">Male</button></div>
+    <div class="grid2">
+      <div><label for="p2Age">Age</label><input type="number" id="p2Age" inputmode="numeric" placeholder="years"></div>
+      <div><label for="p2Height">Height</label><input type="number" id="p2Height" inputmode="numeric" placeholder="cm"></div>
+      <div><label for="p2Weight">Weight</label><input type="number" id="p2Weight" inputmode="decimal" step="0.1" placeholder="kg"></div>
+      <div><label for="p2Own">Own target <span class="opt">(kcal, optional)</span></label><input type="number" id="p2Own" inputmode="numeric" placeholder="from formula"></div>
+    </div>
+    <label>How active?</label>
+    <div class="chips" data-p2="act"><button class="chip" type="button" data-v="1.2">Mostly sitting</button><button class="chip" type="button" data-v="1.375">Light</button><button class="chip" type="button" data-v="1.55">Moderate</button><button class="chip" type="button" data-v="1.725">Very active</button></div>
+    <label>Their goal</label>
+    <div class="chips" data-p2="goal"><button class="chip" type="button" data-v="lose">Lose weight</button><button class="chip" type="button" data-v="keep">Stay the same</button><button class="chip" type="button" data-v="gain">Gain weight</button></div>
+    <p class="explain" id="p2Out"></p>
   </div>
 
   <div class="card" id="planCard">
@@ -467,6 +501,6 @@ nav .tab{font-size:12px}
   <button class="tab" role="tab" data-tab="plan" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2 1-3 4-3 8h3"/></svg>Plan</button>
   <button class="tab" role="tab" data-tab="profile" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</button>
 </nav>
-<script src="app.js?v=0cb63655"></script>
+<script src="app.js?v=0056b42c"></script>
 </body>
 </html>

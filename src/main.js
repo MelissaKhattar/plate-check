@@ -15,6 +15,7 @@ const store = {
 };
 let apiKey = store.get("pc-key", "");
 let profile = store.get("pc-profile", {});
+let profile2 = store.get("pc-profile2", {}); // someone else they cook for
 let goalOverride = store.get("pc-goalOverride", store.get("pc-goal", 2000) !== 2000 ? store.get("pc-goal", 0) : 0);
 let meals = store.get("pc-meals", []);
 let burned = store.get("pc-burn", {}); // { "YYYY-MM-DD": active kcal from a watch }
@@ -623,6 +624,32 @@ document.querySelectorAll(".chips[data-pf]").forEach((g) => g.addEventListener("
   if (g.dataset.pf === "goal" && profile.goal !== "keep" && !profile.pace) profile.pace = 0.5;
   store.set("pc-profile", profile); syncProfileUI(); renderPlan(); header();
 }));
+// ---------- second person (for the week plan)
+const p2Fields = { p2Age: "age", p2Height: "height", p2Weight: "weight", p2Own: "own" };
+function partner() {
+  const name = String(profile2.name || "").trim() || "Partner";
+  const own = +profile2.own >= 1000 ? Math.round(+profile2.own) : 0;
+  const p = plan({ ...profile2, pace: 0.5 });
+  if (!p && !own) return null;
+  const kcal = own || p.kcal;
+  return { name, kcal, protein: p ? p.protein : Math.round(kcal * 0.075), sex: profile2.sex || "", line: `${name}: ${profile2.sex === "m" ? "male" : profile2.sex === "f" ? "female" : ""}${profile2.age ? ", " + profile2.age + " years" : ""}${profile2.weight ? ", " + profile2.weight + " kg" : ""}, goal ${profile2.goal === "lose" ? "lose weight" : profile2.goal === "gain" ? "gain weight" : "stay the same"}, ${kcal} kcal and ${p ? p.protein : "?"} g protein a day.` };
+}
+function syncP2() {
+  $("p2Name").value = profile2.name || "";
+  for (const [id, key] of Object.entries(p2Fields)) $(id).value = profile2[key] ?? "";
+  document.querySelectorAll(".chips[data-p2]").forEach((g) => g.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(profile2[g.dataset.p2]) === c.dataset.v)));
+  const q = partner();
+  $("p2Out").textContent = q ? `${q.name}'s target: about ${q.kcal} kcal and ${q.protein} g protein a day.` : "Add sex, age, height, weight and activity to get their target.";
+  planner && planner.partnerChanged && planner.partnerChanged();
+}
+$("p2Name").addEventListener("input", () => { profile2.name = $("p2Name").value.slice(0, 20); store.set("pc-profile2", profile2); syncP2(); });
+for (const [id, key] of Object.entries(p2Fields)) $(id).addEventListener("input", () => { const v = parseFloat($(id).value); profile2[key] = isFinite(v) ? v : ""; store.set("pc-profile2", profile2); syncP2(); });
+document.querySelectorAll(".chips[data-p2]").forEach((g) => g.addEventListener("click", (e) => {
+  const c = e.target.closest(".chip"); if (!c) return;
+  profile2[g.dataset.p2] = g.dataset.p2 === "act" ? +c.dataset.v : c.dataset.v;
+  store.set("pc-profile2", profile2); syncP2();
+}));
+
 $("apiKey").addEventListener("change", () => { apiKey = $("apiKey").value.trim(); store.set("pc-key", apiKey); header(); });
 $("goalOverride").addEventListener("change", () => { const v = r0($("goalOverride").value); goalOverride = v >= 1000 ? v : 0; store.set("pc-goalOverride", goalOverride); renderPlan(); header(); });
 
@@ -634,7 +661,7 @@ function backupInfo() {
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
 }
 async function backup() {
-  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, goalOverride, burned, recipes: planner.getSaved(), meals });
+  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, profile2, goalOverride, burned, recipes: planner.getSaved(), meals });
   const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
   const file = new File([data], name, { type: "application/json" });
   try {
@@ -671,6 +698,12 @@ $("restoreFile").addEventListener("change", async (e) => {
       profile = { ...p, ...Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== "" && v != null)) };
       store.set("pc-profile", profile);
     }
+    if (d.profile2 && typeof d.profile2 === "object" && !Object.keys(profile2).length) {
+      const p = {};
+      for (const k of ["sex", "goal", "name"]) if (typeof d.profile2[k] === "string") p[k] = d.profile2[k].slice(0, 20);
+      for (const k of ["age", "height", "weight", "act", "own"]) if (d.profile2[k] !== "" && isFinite(+d.profile2[k])) p[k] = +d.profile2[k];
+      profile2 = p; store.set("pc-profile2", profile2); syncP2();
+    }
     if (d.burned && typeof d.burned === "object") { for (const [k, v] of Object.entries(d.burned)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(+v) && burned[k] === undefined) burned[k] = r0(v); store.set("pc-burn", burned); }
     if (Array.isArray(d.recipes) && d.recipes.length) {
       const names = new Set(planner.getSaved().map((x) => x.name));
@@ -689,6 +722,8 @@ const planner = initPlanner({
   $, el, r0, ask, friendlyError, profileLine, store, show,
   remainingToday: () => target() - dayTotals(dayKey(new Date())).k,
   targetFor: (k) => target(k),
+  baseTarget: () => { const p = plan(); return goalOverride >= 1000 ? goalOverride : p ? p.kcal : 2000; },
+  partner,
   logServing(r, imageQuery) {
     const n = r.nutrition_per_serving, now = new Date();
     const hrs = now.getHours();
@@ -700,5 +735,5 @@ const planner = initPlanner({
 
 // ---------- start
 renderAgain(); renderRef();
-syncProfileUI(); renderPlan(); header(); backupInfo();
+syncProfileUI(); syncP2(); renderPlan(); header(); backupInfo();
 if (!plan() && !apiKey && !meals.length) show("profile");

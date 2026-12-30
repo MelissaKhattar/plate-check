@@ -1,27 +1,44 @@
 // Weekly meal plan: 7 days of meals that fit the daily targets, with one combined grocery list.
 export function initWeek(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho } = d;
   const pad = (n) => String(n).padStart(2, "0");
   const keyOf = (dt) => dt.getFullYear() + "-" + pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
   const fromKey = (k) => { const [y, m, dd] = k.split("-").map(Number); return new Date(y, m - 1, dd); };
 
   let week = store.get("pc-week", null);
   let sel = 0;
-  const ws = { slots: new Set(["Breakfast", "Lunch", "Dinner"]), start: "Today", time: "30 min", leftovers: true };
+  const ws = { slots: new Set(["Breakfast", "Lunch", "Dinner"]), start: "Today", time: "30 min", leftovers: true, who: store.get("pc-wkwho", "Just me") };
+  const both = () => ws.who === "Both of us" && !!partner();
+  // the second person eats the same meals in a portion sized to their own target
+  function household() {
+    const q = both() ? partner() : null;
+    if (!q) return { f: 0, text: `Cooking for ${prefs.servings()} ${prefs.servings() === 1 ? "person" : "people"}; ingredient amounts cover all of them, nutrition is per person.` };
+    const f = Math.round((q.kcal / Math.max(1000, baseTarget())) * 20) / 20;
+    return { f, q, text: `Two people eat the same meals. Person 1 is described in the profile above. Person 2 is ${q.line}
+Their portion is ${f} times person 1's portion of every meal (scaled to their targets). kcal, protein, carbs and fat are for person 1's portion only. Ingredient amounts cover both portions together (${Math.round((1 + f) * 100) / 100} portions), plus leftovers where planned.` };
+  }
+  function whoSync() {
+    const q = partner();
+    $("wkWho2").textContent = q ? "Me + " + q.name : "Both of us";
+    $("wkWhoInfo").textContent = ws.who !== "Both of us" ? "" : q ? `${q.name} gets their own portion for about ${q.kcal} kcal a day; the grocery list covers both of you.` : "Add their details under Profile, in \u201cSomeone you cook for\u201d, so their portions fit their own target.";
+    onWho && onWho();
+  }
 
   // ---------- setup chips
   document.querySelectorAll("#wkSetup .chips[data-wk]").forEach((g) => {
     const key = g.dataset.wk;
-    const sync = () => g.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", key === "slots" ? ws.slots.has(c.textContent) : key === "leftovers" ? ws.leftovers : ws[key] === c.textContent));
+    const sync = () => g.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", key === "slots" ? ws.slots.has(c.textContent) : key === "leftovers" ? ws.leftovers : key === "who" ? ws.who === (c.id === "wkWho2" ? "Both of us" : "Just me") : ws[key] === c.textContent));
     g.addEventListener("click", (e) => {
       const c = e.target.closest(".chip"); if (!c) return;
-      if (key === "slots") { ws.slots.has(c.textContent) ? ws.slots.delete(c.textContent) : ws.slots.add(c.textContent); if (!ws.slots.size) ws.slots.add(c.textContent); }
+      if (key === "who") { ws.who = c.dataset.v || (c.id === "wkWho2" ? "Both of us" : "Just me"); store.set("pc-wkwho", ws.who); }
+      else if (key === "slots") { ws.slots.has(c.textContent) ? ws.slots.delete(c.textContent) : ws.slots.add(c.textContent); if (!ws.slots.size) ws.slots.add(c.textContent); }
       else if (key === "leftovers") ws.leftovers = !ws.leftovers;
       else ws[key] = c.textContent;
-      sync();
+      sync(); if (key === "who") whoSync();
     });
     sync();
   });
+  whoSync();
 
   const MEAL = {
     type: "object", additionalProperties: false,
@@ -50,13 +67,15 @@ image_query: the plain English name of the dish type as a Wikipedia article woul
   }
   async function makeWeek() {
     const st = startDate(), days = [...Array(7)].map((_, i) => { const x = new Date(st); x.setDate(x.getDate() + i); return x; });
+    const hh = household();
     $("wkGo").disabled = true; status("Planning your week… this takes about a minute.");
     try {
       const v = await ask([{ type: "text", text: `Plan 7 days of meals for this person, one day after the other, like a good meal-planning app.
 ${profileLine()}
 Days: ${days.map((x) => x.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + " (target " + targetFor(keyOf(x)) + " kcal)").join("; ")}.
 Meals to plan each day, in this order: ${[...ws.slots].join(", ")}. Weeknight cooking time at most ${ws.time}; weekends can take longer.
-Cooking for ${prefs.servings()} ${prefs.servings() === 1 ? "person" : "people"}. ${prefs.text()}
+${hh.text}
+${prefs.text()}
 Planned meals should cover about ${ws.slots.has("Snack") ? "95" : ws.slots.size >= 3 ? "85" : "60"}% of each day's target, leaving room for drinks and extras. Hit the protein target across the day.
 Variety: no dinner twice in the week unless it's a leftover, mix proteins, lots of vegetables, simple realistic breakfasts that can repeat 2 or 3 times.
 ${ws.leftovers ? `Cook once, eat twice: for 2 or 3 dinners, plan the next day's lunch as leftovers of it. A leftover meal has the same name, leftover true and no ingredients; the original dinner's ingredients then cover both meals.` : "No leftovers: every meal has its own ingredients, leftover false."}
@@ -64,7 +83,8 @@ ${RULES}
 tips: 2 short practical tips for this week (prep ahead, what to batch cook).
 Return exactly 7 days.` }], WEEK);
       const out = (v.days || []).slice(0, 7).map((dd, i) => ({ date: keyOf(days[i]), meals: (dd.meals || []).map(clean) }));
-      week = { created: Date.now(), days: out, tips: (v.tips || []).slice(0, 3).map(String), checked: [] };
+      week = { created: Date.now(), days: out, tips: (v.tips || []).slice(0, 3).map(String), checked: [],
+        partner: hh.q ? { name: hh.q.name, f: hh.f, kcal: hh.q.kcal } : null, servings: hh.q ? 0 : prefs.servings() };
       store.set("pc-week", week); sel = 0; status(""); render();
     } catch (err) { status(friendlyError(err), true); }
     finally { $("wkGo").disabled = false; }
@@ -74,28 +94,64 @@ Return exactly 7 days.` }], WEEK);
     ingredients: (m.ingredients || []).map((i) => ({ name: String(i.name).toLowerCase().trim(), amount: +i.amount || 0, unit: String(i.unit || "").trim(), aisle: AISLES.includes(i.aisle) ? i.aisle : "Other" })) });
   function status(msg, err) { const s = $("wkStatus"); s.hidden = !msg; s.textContent = msg || ""; s.className = "status" + (err ? " err" : ""); }
 
-  async function swap(di, mi) {
+  const cookText = () => week.partner
+    ? `Two people eat it: person 1 (profile above) and ${week.partner.name}, whose portion is ${week.partner.f} times person 1's. Nutrition is for person 1's portion; ingredient amounts cover both portions (${Math.round((1 + week.partner.f) * 100) / 100} portions).`
+    : `Cooking for ${week.servings || prefs.servings()}; nutrition per person.`;
+  // Replace one meal: a fresh idea (Swap), or the same meal changed the way she asked.
+  async function replaceMeal(di, mi, wish) {
     const day = week.days[di], old = day.meals[mi];
+    const src = old.leftover ? week.days.flatMap((x) => x.meals).find((y) => y.name === old.name && !y.leftover) : null;
     const others = week.days.flatMap((x) => x.meals.map((m) => m.name)).filter((n) => n !== old.name);
-    status(`Finding another ${old.slot.toLowerCase()}…`);
+    const feedsLeftover = !old.leftover && week.days.some((x) => x.meals.some((y) => y.leftover && y.name === old.name));
+    status(wish ? `Changing ${old.name}…` : `Finding another ${old.slot.toLowerCase()}…`);
     try {
-      const m = await ask([{ type: "text", text: `Suggest one different ${old.slot.toLowerCase()} to replace "${old.name}" on ${fromKey(day.date).toLocaleDateString("en-GB", { weekday: "long" })}.
+      const ask1 = wish
+        ? `Change this planned ${old.slot.toLowerCase()} the way the person asks, keeping everything else about it that still fits.
+Current meal: ${JSON.stringify({ name: old.name, description: old.description, ingredients: (src || old).ingredients })}
+What they want changed: "${wish}"
+If the change makes it a different dish, give it a new name.`
+        : `Suggest one different ${old.slot.toLowerCase()} to replace "${old.name}" on ${fromKey(day.date).toLocaleDateString("en-GB", { weekday: "long" })}.
+Don't repeat any of these: ${others.join(", ")}.`;
+      const m = await ask([{ type: "text", text: `${ask1}
 ${profileLine()}
-Aim for about ${old.kcal} kcal and at least ${old.protein_g} g protein per person. Cooking for ${prefs.servings()}. ${prefs.text()} At most ${ws.time} to cook on a weeknight.
-Don't repeat any of these: ${others.join(", ")}.
-${old.leftover ? "" : "If the original was cooked for leftovers the next day, cover both meals in the ingredients."} leftover false.
+Aim for about ${old.kcal} kcal and at least ${old.protein_g} g protein for person 1's portion. ${cookText()} ${prefs.text()} At most ${ws.time} to cook on a weeknight.
+${feedsLeftover ? "This meal is also eaten as leftovers the next day: the ingredients must cover both meals." : ""} leftover false.
 ${RULES}` }], MEAL);
       const n = clean(m); n.slot = old.slot; n.leftover = false;
-      const wasCookedForLeftover = !old.leftover && week.days.some((x) => x.meals.some((y) => y.leftover && y.name === old.name));
       day.meals[mi] = n;
-      if (old.leftover) {
-        // the original still exists; this day now cooks its own meal
-      } else if (wasCookedForLeftover) {
-        week.days.forEach((x) => x.meals.forEach((y, j) => { if (y.leftover && y.name === old.name) x.meals[j] = { ...n, leftover: true, ingredients: [] }; }));
-      }
+      if (feedsLeftover) week.days.forEach((x) => x.meals.forEach((y, j) => { if (y.leftover && y.name === old.name) x.meals[j] = { ...n, leftover: true, ingredients: [] }; }));
       store.set("pc-week", week); status(""); render();
     } catch (err) { status(friendlyError(err), true); }
   }
+  function removeMeal(di, mi) {
+    const old = week.days[di].meals[mi];
+    week.days[di].meals.splice(mi, 1);
+    if (!old.leftover) {
+      // its leftovers now need cooking themselves: they keep half of the ingredients
+      let first = true;
+      week.days.forEach((x) => x.meals.forEach((y, j) => {
+        if (y.leftover && y.name === old.name) {
+          x.meals[j] = first ? { ...old, slot: y.slot, ingredients: old.ingredients.map((i) => ({ ...i, amount: i.amount / 2 })) } : y;
+          first = false;
+        }
+      }));
+    }
+    store.set("pc-week", week); render();
+  }
+
+  // ---------- edit sheet
+  let editing = null;
+  const closeEdit = () => { $("edSheet").hidden = true; editing = null; };
+  function openEdit(di, mi) {
+    editing = [di, mi]; $("edTitle").textContent = week.days[di].meals[mi].name; $("edText").value = "";
+    $("edSheet").hidden = false; setTimeout(() => $("edText").focus(), 50);
+  }
+  $("edClose").addEventListener("click", closeEdit);
+  $("edSheet").addEventListener("click", (e) => { if (e.target === $("edSheet")) closeEdit(); });
+  $("edGo").addEventListener("click", () => { const w = $("edText").value.trim(); if (!editing) return; if (!w) { $("edText").focus(); return; } const [di, mi] = editing; closeEdit(); replaceMeal(di, mi, w.slice(0, 300)); });
+  $("edText").addEventListener("keydown", (e) => { if (e.key === "Enter") $("edGo").click(); });
+  $("edDislike").addEventListener("click", () => { if (!editing) return; const [di, mi] = editing; prefs.dislike(week.days[di].meals[mi].name); closeEdit(); replaceMeal(di, mi, ""); });
+  $("edRemove").addEventListener("click", () => { if (!editing) return; const [di, mi] = editing; closeEdit(); removeMeal(di, mi); });
 
   // ---------- shopping list: added up locally, so it always matches the plan
   const fmt = (n) => { if (!n) return ""; if (n >= 100) return String(Math.round(n / 5) * 5); if (n >= 10) return String(Math.round(n)); const r = Math.round(n * 4) / 4; const f = { 0.25: "¼", 0.5: "½", 0.75: "¾" }[r % 1]; return (Math.floor(r) || "") + (f || "") || String(r); };
@@ -127,21 +183,26 @@ ${RULES}` }], MEAL);
     }));
     const dd = week.days[sel], tgt = targetFor(dd.date), tot = dd.meals.reduce((a, m) => ({ k: a.k + m.kcal, p: a.p + m.protein_g }), { k: 0, p: 0 });
     $("wkDayHead").textContent = fromKey(dd.date).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-    $("wkDayTot").textContent = `${tot.k} of ${tgt} kcal planned · ${tot.p} g protein`;
-    $("wkMeals").replaceChildren(...dd.meals.map((m, mi) => {
+    const P = week.partner;
+    $("wkDayTot").textContent = `You: ${tot.k} of ${tgt} kcal planned · ${tot.p} g protein` + (P ? ` · ${P.name}: ${Math.round(tot.k * P.f)} of ${P.kcal} kcal` : "");
+    if (!dd.meals.length) { $("wkMeals").replaceChildren(el("p", { className: "explain", textContent: "Nothing planned for this day." })); }
+    else $("wkMeals").replaceChildren(...dd.meals.map((m, mi) => {
       const open = el("button", { className: "wmain", type: "button" }, [picture(m.image_query, "wpic"), el("div", {}, [
         el("div", { className: "wslot", textContent: m.slot + (m.leftover ? " · leftovers" : "") }),
         el("div", { className: "dname", textContent: m.name }),
-        el("div", { className: "dmeta", textContent: `${m.kcal} kcal · ${m.protein_g} g protein${m.leftover ? "" : " · " + m.time_min + " min"}` })])]);
+        el("div", { className: "dmeta", textContent: `${P ? "You " : ""}${m.kcal} kcal · ${m.protein_g} g protein${m.leftover ? "" : " · " + m.time_min + " min"}` }),
+        ...(P ? [el("div", { className: "wp2", textContent: `${P.name} ${Math.round(m.kcal * P.f)} kcal · ${Math.round(m.protein_g * P.f)} g protein (${P.f}× your portion)` })] : [])])]);
       open.addEventListener("click", () => {
         const src = m.leftover ? week.days.flatMap((x) => x.meals).find((y) => y.name === m.name && !y.leftover) || m : m;
         openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src });
       });
+      const ch = el("button", { className: "btn sec", type: "button", textContent: "Change" });
+      ch.addEventListener("click", () => openEdit(sel, mi));
       const sw = el("button", { className: "btn sec", type: "button", textContent: "Swap" });
-      sw.addEventListener("click", () => swap(sel, mi));
+      sw.addEventListener("click", () => replaceMeal(sel, mi, ""));
       const ate = el("button", { className: "btn soft", type: "button", textContent: "I ate this" });
       ate.addEventListener("click", () => { logPlanned(m); ate.textContent = "Added ✓"; ate.disabled = true; });
-      return el("div", { className: "wmeal" }, [open, el("div", { className: "row", style: "margin-top:8px" }, [sw, ate])]);
+      return el("div", { className: "wmeal" }, [open, el("div", { className: "row", style: "margin-top:8px" }, [ch, sw, ate])]);
     }));
     $("wkTips").replaceChildren(...(week.tips || []).map((t) => el("div", { className: "tip good" }, [el("div", { textContent: t })])));
     // groceries
@@ -165,5 +226,5 @@ ${RULES}` }], MEAL);
   $("wkGo").addEventListener("click", makeWeek);
   $("wkNew").addEventListener("click", () => { if (confirm("Start a new week plan? The current one will be replaced.")) { week = null; store.set("pc-week", null); render(); } });
   render();
-  return { get: () => week, render };
+  return { get: () => week, render, both, partnerChanged: whoSync };
 }
