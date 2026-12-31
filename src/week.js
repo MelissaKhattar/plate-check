@@ -97,6 +97,12 @@ Return exactly 7 days.` }], WEEK);
   const cookText = () => week.partner
     ? `Two people eat it: person 1 (profile above) and ${week.partner.name}, whose portion is ${week.partner.f} times person 1's. Nutrition is for person 1's portion; ingredient amounts cover both portions (${Math.round((1 + week.partner.f) * 100) / 100} portions).`
     : `Cooking for ${week.servings || prefs.servings()}; nutrition per person.`;
+  // who eats this dish and how many meals it covers, for the serving guide in the recipe
+  function shareFor(src) {
+    const meals = 1 + week.days.reduce((a, x) => a + x.meals.filter((y) => y.leftover && y.name === src.name).length, 0);
+    const P = week.partner;
+    return { meals, kcal: src.kcal, protein: src.protein_g, partner: P ? { name: P.name, f: P.f } : null, others: P ? 0 : Math.max(0, (week.servings || 1) - 1) };
+  }
   // Replace one meal: a fresh idea (Swap), or the same meal changed the way she asked.
   async function replaceMeal(di, mi, wish) {
     const day = week.days[di], old = day.meals[mi];
@@ -205,7 +211,7 @@ ${RULES}` }], MEAL);
         ...(P ? [el("div", { className: "wp2", textContent: `${P.name} ${Math.round(m.kcal * P.f)} kcal · ${Math.round(m.protein_g * P.f)} g protein (${P.f}× your portion)` })] : [])])]);
       open.addEventListener("click", () => {
         const src = m.leftover ? week.days.flatMap((x) => x.meals).find((y) => y.name === m.name && !y.leftover) || m : m;
-        openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src,
+        openRecipe({ name: src.name, description: src.description, image_query: src.image_query, why: "", time_min: src.time_min, kcal: src.kcal, protein_g: src.protein_g, planned: src, share: shareFor(src),
           recipe: src.recipe || null, onRecipe: (r) => { src.recipe = r; store.set("pc-week", week); }, onSave: () => store.set("pc-week", week) });
       });
       const ch = el("button", { className: "btn sec", type: "button", textContent: "Change" });

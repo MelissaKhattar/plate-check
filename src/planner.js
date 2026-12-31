@@ -209,6 +209,7 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
 
     $("rcBody").replaceChildren(
       picture(current.image_query, "hero"),
+      ...serveGuide(r),
       el("h2", { className: "rtitle", textContent: r.name }),
       el("p", { className: "explain", style: "margin-top:0", textContent: r.description }),
       el("div", { className: "rpills" }, [el("span", { className: "pill", textContent: r.time_min + " min" }), el("span", { className: "pill", textContent: r.difficulty }), el("span", { className: "pill", textContent: r0(n.kcal) + " kcal per serving" })]),
@@ -228,6 +229,28 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
       el("div", { className: "row" }, [cook]),
       el("div", { className: "row" }, [logBtn]),
     );
+  }
+  // How much of each part goes on each plate, worked out on the phone from the plan's portions,
+  // so it also works for recipes that were saved before this existed.
+  function serveGuide(r) {
+    const S = current.share;
+    if (!S || (!S.partner && !S.others && S.meals < 2)) return [];
+    const f = S.partner ? S.partner.f : 0, others = S.others, perMeal = 1 + f + others, total = perMeal * S.meals;
+    const k = curServings / Math.max(1, r.servings || 1);
+    const cols = [["You", 1], ...(S.partner ? [[S.partner.name, f]] : []), ...(others ? [[others === 1 ? "Other person" : `Each of ${others} others`, 1]] : []), ...(S.meals > 1 ? [["Keep for leftovers", perMeal * (S.meals - 1)]] : [])];
+    const minor = (i) => /^(tbsp|tsp|pinch|dash)$/i.test(i.unit) || /\b(oil|salt|black pepper|stock cube)\b/i.test(i.name);
+    const parts = r.ingredients.filter((i) => !minor(i) && i.amount > 0);
+    const pct = (w) => Math.round((w / total) * 100) + "%";
+    const amt = (i, w) => { const v = (i.amount * k * w) / total; return !i.unit && v < 0.2 ? "a little" : [fmt(v), i.unit].filter(Boolean).join(" "); };
+    const grid = { style: `grid-template-columns:minmax(0,1.4fr) repeat(${cols.length},minmax(0,1fr))` };
+    return [el("div", { className: "card" }, [
+      el("h3", { textContent: "How to serve it" }),
+      el("p", { className: "explain", style: "margin-top:0", textContent: `Easiest: weigh the finished dish and split it: ${cols.map(([n, w]) => n.toLowerCase() === "you" ? "you " + pct(w) : n + " " + pct(w)).join(", ")}.` +
+        ` That gives you about ${S.kcal} kcal${S.partner ? ` and ${S.partner.name} about ${Math.round(S.kcal * f)} kcal` : ""}.` }),
+      el("div", { className: "sgrid shead", ...grid }, [el("span", { textContent: "Part (raw amount)" }), ...cols.map(([n]) => el("b", { textContent: n }))]),
+      ...parts.map((i) => el("div", { className: "sgrid", ...grid }, [el("span", { textContent: i.name }), ...cols.map(([, w]) => el("span", { textContent: amt(i, w) }))])),
+      el("p", { className: "fine", style: "margin:8px 0 0", textContent: "Amounts are the raw ingredients each plate gets. Rice, pasta and meat change weight when cooked, so the percentages are the surer guide." }),
+    ])];
   }
   function showRecipeView() { $("plMain").hidden = true; $("plRecipe").hidden = false; window.scrollTo(0, 0); }
   $("rcBack").addEventListener("click", () => { $("plRecipe").hidden = true; $("plMain").hidden = false; });
