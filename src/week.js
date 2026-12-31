@@ -6,7 +6,7 @@ export function initWeek(d) {
   const fromKey = (k) => { const [y, m, dd] = k.split("-").map(Number); return new Date(y, m - 1, dd); };
 
   let week = store.get("pc-week", null);
-  let sel = 0;
+  let sel = null; // null: jump to today
   const ws = { slots: new Set(["Breakfast", "Lunch", "Dinner"]), start: "Today", time: "30 min", leftovers: true, who: store.get("pc-wkwho", "Just me") };
   const both = () => ws.who === "Both of us" && !!partner();
   // the second person eats the same meals in a portion sized to their own target
@@ -85,7 +85,7 @@ Return exactly 7 days.` }], WEEK);
       const out = (v.days || []).slice(0, 7).map((dd, i) => ({ date: keyOf(days[i]), meals: (dd.meals || []).map(clean) }));
       week = { created: Date.now(), days: out, tips: (v.tips || []).slice(0, 3).map(String), checked: [],
         partner: hh.q ? { name: hh.q.name, f: hh.f, kcal: hh.q.kcal } : null, servings: hh.q ? 0 : prefs.servings() };
-      store.set("pc-week", week); sel = 0; status(""); render();
+      store.set("pc-week", week); sel = null; status(""); render();
     } catch (err) { status(friendlyError(err), true); }
     finally { $("wkGo").disabled = false; }
   }
@@ -189,7 +189,7 @@ ${RULES}` }], MEAL);
     $("wkSetup").hidden = !!week; $("wkView").hidden = !week;
     if (!week) return;
     const today = keyOf(new Date());
-    if (!sel && week.days.findIndex((x) => x.date === today) > 0) sel = week.days.findIndex((x) => x.date === today);
+    if (sel === null || !week.days[sel]) sel = Math.max(0, week.days.findIndex((x) => x.date === today));
     $("wkTitle").textContent = "Week of " + fromKey(week.days[0].date).toLocaleDateString(undefined, { day: "numeric", month: "long" });
     $("wkDays").replaceChildren(...week.days.map((dd, i) => {
       const dt = fromKey(dd.date);
