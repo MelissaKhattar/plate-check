@@ -240,16 +240,28 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
     const cols = [["You", 1], ...(S.partner ? [[S.partner.name, f]] : []), ...(others ? [[others === 1 ? "Other person" : `Each of ${others} others`, 1]] : []), ...(S.meals > 1 ? [["Keep for leftovers", perMeal * (S.meals - 1)]] : [])];
     const minor = (i) => /^(tbsp|tsp|pinch|dash)$/i.test(i.unit) || /\b(oil|salt|black pepper|stock cube)\b/i.test(i.name);
     const parts = r.ingredients.filter((i) => !minor(i) && i.amount > 0);
-    const pct = (w) => Math.round((w / total) * 100) + "%";
     const amt = (i, w) => { const v = (i.amount * k * w) / total; return !i.unit && v < 0.2 ? "a little" : [fmt(v), i.unit].filter(Boolean).join(" "); };
     const grid = { style: `grid-template-columns:minmax(0,1.4fr) repeat(${cols.length},minmax(0,1fr))` };
+    // cooked weight: what she weighed, or an estimate from the raw amounts (rice and pasta swell, meat and veg shrink)
+    const swell = (n) => /\b(rice|pasta|spaghetti|penne|noodle|couscous|quinoa|bulgur|orzo|lentil|oats)\b/.test(n) ? 2.5 : /\b(chicken|beef|pork|turkey|lamb|mince|salmon|fish|cod|steak|sausage)\b/.test(n) ? 0.75 : 0.9;
+    const est = Math.round(r.ingredients.reduce((a, i) => a + (/^(g|ml)$/.test(i.unit) ? i.amount * k * swell(i.name) : i.unit === "" ? i.amount * k * 80 : 0), 0) / 10) * 10;
+    const P = current.planned;
+    const weighed = P && +P.cookedWeight > 0 ? +P.cookedWeight : 0;
+    const W = weighed || est;
+    const input = el("input", { type: "number", inputMode: "numeric", placeholder: String(est), value: weighed || "", className: "kamt" });
+    input.setAttribute("aria-label", "Weight of the finished dish in grams");
+    input.addEventListener("change", () => { const v = Math.round(+input.value || 0); if (P) { P.cookedWeight = v > 0 ? v : 0; if (current.onSave) current.onSave(); } renderRecipe(); });
+    const plates = cols.map(([n, w]) => el("div", { className: "plate" }, [el("b", { textContent: Math.round((W * w) / total / 5) * 5 + " g" }), el("span", { textContent: n })]));
     return [el("div", { className: "card" }, [
       el("h3", { textContent: "How to serve it" }),
-      el("p", { className: "explain", style: "margin-top:0", textContent: `Easiest: weigh the finished dish and split it: ${cols.map(([n, w]) => n.toLowerCase() === "you" ? "you " + pct(w) : n + " " + pct(w)).join(", ")}.` +
-        ` That gives you about ${S.kcal} kcal${S.partner ? ` and ${S.partner.name} about ${Math.round(S.kcal * f)} kcal` : ""}.` }),
-      el("div", { className: "sgrid shead", ...grid }, [el("span", { textContent: "Part (raw amount)" }), ...cols.map(([n]) => el("b", { textContent: n }))]),
-      ...parts.map((i) => el("div", { className: "sgrid", ...grid }, [el("span", { textContent: i.name }), ...cols.map(([, w]) => el("span", { textContent: amt(i, w) }))])),
-      el("p", { className: "fine", style: "margin:8px 0 0", textContent: "Amounts are the raw ingredients each plate gets. Rice, pasta and meat change weight when cooked, so the percentages are the surer guide." }),
+      el("div", { className: "plates" }, plates),
+      el("p", { className: "explain", style: "margin:6px 0 0", textContent: weighed ? `Cooked portions from your ${weighed} g dish.` : `Estimate: the dish should weigh about ${est} g cooked. Weigh it for exact portions.` +
+        ` You get about ${S.kcal} kcal${S.partner ? `, ${S.partner.name} about ${Math.round(S.kcal * f)} kcal` : ""}.` }),
+      el("div", { className: "servrow", style: "margin-top:10px" }, [el("span", { style: "color:var(--mut);font-size:14px", textContent: "Finished dish weighs" }), el("div", { className: "row", style: "margin:0;flex:none;align-items:center;gap:6px" }, [input, el("span", { textContent: "g" })])]),
+      el("p", { className: "fine", style: "margin:6px 0 0", textContent: "Tip: weigh your empty pot or tray first, then take that off the total." }),
+      el("details", { className: "how", style: "margin-top:8px" }, [el("summary", { textContent: "Raw amounts per plate" }),
+        el("div", { className: "sgrid shead", ...grid }, [el("span", { textContent: "Part" }), ...cols.map(([n]) => el("b", { textContent: n }))]),
+        ...parts.map((i) => el("div", { className: "sgrid", ...grid }, [el("span", { textContent: i.name }), ...cols.map(([, w]) => el("span", { textContent: amt(i, w) }))]))]),
     ])];
   }
   function showRecipeView() { $("plMain").hidden = true; $("plRecipe").hidden = false; window.scrollTo(0, 0); }
