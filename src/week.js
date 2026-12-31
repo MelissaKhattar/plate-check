@@ -234,6 +234,7 @@ ${RULES}` }], MEAL);
     const left = groups.reduce((a, [, l]) => a + l.filter((i) => !checked.has(i.key)).length, 0);
     $("wkGroSum").textContent = `Grocery list for the week · ${left} to buy`;
     const ticked = groups.flatMap(([, l]) => l).filter((i) => checked.has(i.key));
+    renderCost(groups);
     $("wkStock").hidden = !ticked.length;
     $("wkStock").textContent = `Put ${ticked.length} ticked item${ticked.length === 1 ? "" : "s"} in my kitchen`;
     const home = groups.home.length ? [el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: "Already in your kitchen" }),
@@ -242,7 +243,7 @@ ${RULES}` }], MEAL);
       const id = "wg" + a.replace(/\W/g, "") + n, k = i.key;
       const cb = el("input", { type: "checkbox", id, checked: checked.has(k) });
       cb.addEventListener("change", () => { cb.checked ? checked.add(k) : checked.delete(k); week.checked = [...checked]; store.set("pc-week", week); render(); });
-      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") })]);
+      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") }), priceOf(i) ? el("span", { className: "gprice", textContent: "€" + priceOf(i).price.toFixed(2) }) : ""]);
     })])), ...home);
   }
   $("wkCopy").addEventListener("click", async () => {
@@ -251,6 +252,37 @@ ${RULES}` }], MEAL);
     try { await navigator.clipboard.writeText(txt); $("wkCopy").textContent = "Copied ✓"; } catch { if (navigator.share) navigator.share({ text: txt }).catch(() => {}); }
     setTimeout(() => { $("wkCopy").textContent = "Copy list"; }, 1500);
   });
+  // ---------- cost estimate: one small text-only Claude call for the items not priced yet; totals are added up here
+  const PRICES = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "object", additionalProperties: false,
+    required: ["id", "pack", "price_eur"], properties: { id: { type: "integer" }, pack: { type: "string" }, price_eur: { type: "number" } } } } } };
+  function priceOf(i) {
+    const p = week && week.prices && week.prices[i.key];
+    return p && p.amt && Math.abs(p.amt - i.amount) / Math.max(i.amount, 1) < 0.25 ? p : null;
+  }
+  function renderCost(groups) {
+    const items = groups.flatMap(([, l]) => l), priced = items.filter(priceOf);
+    $("wkCost").hidden = !priced.length;
+    if (!priced.length) { $("wkPrice").textContent = "Estimate cost"; $("wkPrice").hidden = !items.length; return; }
+    const sum = priced.reduce((a, i) => a + priceOf(i).price, 0), missing = items.length - priced.length;
+    $("wkCost").replaceChildren(el("b", { textContent: "≈ €" + Math.round(sum) }), document.createTextNode(` for ${priced.length} items at average Dutch supermarket prices${missing ? `, ${missing} not priced yet` : ""}. Rough estimate: real prices and offers vary.`));
+    $("wkPrice").textContent = missing ? `Price ${missing} new item${missing === 1 ? "" : "s"}` : "Estimate cost";
+    $("wkPrice").hidden = !missing;
+  }
+  $("wkPrice").addEventListener("click", async () => {
+    const todo = groceries().flatMap(([, l]) => l).filter((i) => !priceOf(i));
+    if (!todo.length) return;
+    $("wkPrice").disabled = true; $("wkPrice").textContent = "Estimating…";
+    try {
+      const v = await ask([{ type: "text", text: `Estimate what these groceries cost at an average Dutch supermarket (like Albert Heijn or Jumbo, regular prices, in euros). For each, the price of the smallest usual pack or packs you'd have to buy to get that amount (whole packs, loose produce by weight or piece), and name the pack.
+${todo.map((i, n) => `${n}. ${gline(i)}`).join("\n")}
+Return one entry per id.` }], PRICES);
+      week.prices = week.prices || {};
+      for (const x of v.items || []) { const i = todo[x.id]; if (i && +x.price_eur >= 0) week.prices[i.key] = { price: Math.round(+x.price_eur * 100) / 100, pack: String(x.pack || "").slice(0, 40), amt: i.amount }; }
+      store.set("pc-week", week);
+    } catch (err) { status(friendlyError(err), true); }
+    finally { $("wkPrice").disabled = false; render(); }
+  });
+
   // after shopping: ticked items go into the stock once (they then drop off the list, so a second tap adds nothing)
   $("wkStock").addEventListener("click", () => {
     const checked = new Set(week.checked || []);

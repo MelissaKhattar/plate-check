@@ -229,6 +229,8 @@ nav .tab{font-size:12px}
 .plates{display:flex;gap:8px;flex-wrap:wrap}
 .plate{flex:1 1 90px;background:var(--grnL);border-radius:14px;padding:10px;text-align:center;display:flex;flex-direction:column}
 .plate b{font:700 22px Outfit,sans-serif;color:var(--grnD)}.plate span{font-size:13px;color:var(--mut)}
+.cost{background:var(--pchL);border-radius:14px;padding:10px 12px;margin-top:10px;font-size:14px}.cost b{font:700 20px Outfit,sans-serif}
+.gprice{float:right;color:var(--mut);font-size:13px}
 .wslot{font-size:12px;font-weight:700;color:var(--grnD);text-transform:none}
 .gro summary{cursor:pointer;list-style:none}.gro summary::-webkit-details-marker{display:none}
 .gro summary::after{content:"▾";float:right;color:var(--mut)}
@@ -359,7 +361,8 @@ nav .tab{font-size:12px}
     <details class="card gro" open>
       <summary><h3 id="wkGroSum" style="display:inline"></h3></summary>
       <div id="wkGro"></div>
-      <div class="row"><button class="btn soft" id="wkCopy" type="button">Copy list</button></div>
+      <div id="wkCost" class="cost" hidden></div>
+      <div class="row"><button class="btn soft" id="wkCopy" type="button">Copy list</button><button class="btn sec" id="wkPrice" type="button">Estimate cost</button></div>
       <div class="row"><button class="btn pri" id="wkStock" type="button" hidden>Put ticked items in my kitchen</button></div>
     </details>
     <div id="wkTips"></div>
@@ -558,6 +561,6 @@ window.addEventListener("error", function (e) {
   document.body.appendChild(d);
 });
 </script>
-<script src="app.js?v=4381fff9"></script>
+<script src="app.js?v=d89452f3"></script>
 </body>
 </html>
