@@ -243,7 +243,7 @@ ${RULES}` }], MEAL);
       const id = "wg" + a.replace(/\W/g, "") + n, k = i.key;
       const cb = el("input", { type: "checkbox", id, checked: checked.has(k) });
       cb.addEventListener("change", () => { cb.checked ? checked.add(k) : checked.delete(k); week.checked = [...checked]; store.set("pc-week", week); render(); });
-      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") }), priceOf(i) ? el("span", { className: "gprice", textContent: "€" + priceOf(i).price.toFixed(2) }) : ""]);
+      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") }), priceOf(i) ? el("span", { className: "gprice", textContent: priceOf(i).lo === priceOf(i).hi ? "€" + priceOf(i).lo.toFixed(2) : "€" + priceOf(i).lo.toFixed(2) + "–" + priceOf(i).hi.toFixed(2) }) : ""]);
     })])), ...home);
   }
   $("wkCopy").addEventListener("click", async () => {
@@ -254,17 +254,18 @@ ${RULES}` }], MEAL);
   });
   // ---------- cost estimate: one small text-only Claude call for the items not priced yet; totals are added up here
   const PRICES = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "object", additionalProperties: false,
-    required: ["id", "pack", "price_eur"], properties: { id: { type: "integer" }, pack: { type: "string" }, price_eur: { type: "number" } } } } } };
+    required: ["id", "pack", "nettorama_eur", "ah_eur"], properties: { id: { type: "integer" }, pack: { type: "string" }, nettorama_eur: { type: "number" }, ah_eur: { type: "number" } } } } } };
   function priceOf(i) {
     const p = week && week.prices && week.prices[i.key];
-    return p && p.amt && Math.abs(p.amt - i.amount) / Math.max(i.amount, 1) < 0.25 ? p : null;
+    return p && p.amt && p.lo !== undefined && Math.abs(p.amt - i.amount) / Math.max(i.amount, 1) < 0.25 ? p : null;
   }
   function renderCost(groups) {
     const items = groups.flatMap(([, l]) => l), priced = items.filter(priceOf);
     $("wkCost").hidden = !priced.length;
     if (!priced.length) { $("wkPrice").textContent = "Estimate cost"; $("wkPrice").hidden = !items.length; return; }
-    const sum = priced.reduce((a, i) => a + priceOf(i).price, 0), missing = items.length - priced.length;
-    $("wkCost").replaceChildren(el("b", { textContent: "≈ €" + Math.round(sum) }), document.createTextNode(` for ${priced.length} items at average Dutch supermarket prices${missing ? `, ${missing} not priced yet` : ""}. Rough estimate: real prices and offers vary.`));
+    const lo = priced.reduce((a, i) => a + priceOf(i).lo, 0), hi = priced.reduce((a, i) => a + priceOf(i).hi, 0), missing = items.length - priced.length;
+    $("wkCost").replaceChildren(el("b", { textContent: Math.round(lo) === Math.round(hi) ? "≈ €" + Math.round(lo) : `≈ €${Math.round(lo)} to €${Math.round(hi)}` }),
+      document.createTextNode(` for ${priced.length} items: the low number if you buy at Nettorama, the high one at Albert Heijn, with meat at butcher prices${missing ? `. ${missing} not priced yet` : ""}. These are Claude's estimates of typical prices, not looked up in the shops today, so offers and price changes aren't included.`));
     $("wkPrice").textContent = missing ? `Price ${missing} new item${missing === 1 ? "" : "s"}` : "Estimate cost";
     $("wkPrice").hidden = !missing;
   }
@@ -273,11 +274,12 @@ ${RULES}` }], MEAL);
     if (!todo.length) return;
     $("wkPrice").disabled = true; $("wkPrice").textContent = "Estimating…";
     try {
-      const v = await ask([{ type: "text", text: `Estimate what these groceries cost at an average Dutch supermarket (like Albert Heijn or Jumbo, regular prices, in euros). For each, the price of the smallest usual pack or packs you'd have to buy to get that amount (whole packs, loose produce by weight or piece), and name the pack.
+      const v = await ask([{ type: "text", text: `Estimate what these groceries cost in Utrecht, the Netherlands, in euros, at regular prices (no offers). The person shops at Nettorama (budget supermarket) and Albert Heijn, and buys meat at an Arab (halal) butcher.
+For each item give two prices for the smallest usual pack or packs needed to get that amount (whole packs; loose produce by weight or piece): nettorama_eur at Nettorama, ah_eur at Albert Heijn. For fresh meat and poultry, use typical halal butcher prices for both. Name the pack.
 ${todo.map((i, n) => `${n}. ${gline(i)}`).join("\n")}
 Return one entry per id.` }], PRICES);
       week.prices = week.prices || {};
-      for (const x of v.items || []) { const i = todo[x.id]; if (i && +x.price_eur >= 0) week.prices[i.key] = { price: Math.round(+x.price_eur * 100) / 100, pack: String(x.pack || "").slice(0, 40), amt: i.amount }; }
+      for (const x of v.items || []) { const i = todo[x.id]; if (i && +x.nettorama_eur >= 0 && +x.ah_eur >= 0) week.prices[i.key] = { lo: Math.round(Math.min(+x.nettorama_eur, +x.ah_eur) * 100) / 100, hi: Math.round(Math.max(+x.nettorama_eur, +x.ah_eur) * 100) / 100, pack: String(x.pack || "").slice(0, 40), amt: i.amount }; }
       store.set("pc-week", week);
     } catch (err) { status(friendlyError(err), true); }
     finally { $("wkPrice").disabled = false; render(); }
