@@ -163,6 +163,9 @@ ${RULES}` }], MEAL);
   const fmt = (n) => { if (!n) return ""; if (n >= 100) return String(Math.round(n / 5) * 5); if (n >= 10) return String(Math.round(n)); const r = Math.round(n * 4) / 4; const f = { 0.25: "¼", 0.5: "½", 0.75: "¾" }[r % 1]; return (Math.floor(r) || "") + (f || "") || String(r); };
   const qty = (i) => { if (i.unit === "g" && i.amount >= 1000) return [String(Math.round(i.amount / 100) / 10), "kg"]; if (i.unit === "ml" && i.amount >= 1000) return [String(Math.round(i.amount / 100) / 10), "l"]; return [fmt(i.amount), i.unit]; };
   const gline = (i) => [...qty(i), i.name].filter(Boolean).join(" ");
+  // kitchen basics most people already have: listed apart, not counted as "to buy" and never priced
+  const BASIC = /\b(salt|black pepper|white pepper|ground pepper|oil|cooking spray|sugar|flour|vinegar|stock cubes?|bouillon|baking (powder|soda)|water|cumin|paprika powder|smoked paprika|cinnamon|oregano|thyme|chil+i flakes|chil+i powder|curry powder|turmeric|garam masala|coriander powder|ground \w+|dried \w+|spices?|seasoning|garlic powder|onion powder|mixed herbs|soy sauce|ketchup|mustard|honey|tomato paste)\b/;
+  const isBasic = (i) => BASIC.test(i.name) || (i.name === "pepper") || (/^(tbsp|tsp|pinch|dash)$/.test(i.unit) && /^(Pantry|Spices & sauces)$/.test(i.aisle));
   function groceries() {
     const map = new Map();
     for (const dd of week.days) for (const m of dd.meals) if (!m.cooked) for (const i of m.ingredients) {
@@ -179,8 +182,9 @@ ${RULES}` }], MEAL);
       if (!i.need) i.haveTxt = (h ? kitchen.qty(h, u) : "some") + " at home";
     }
     const all = [...map.values()].sort((x, y) => x.name.localeCompare(y.name));
-    const buy = AISLES.map((a) => [a, all.filter((i) => i.aisle === a && i.need)]).filter(([, l]) => l.length);
+    const buy = AISLES.map((a) => [a, all.filter((i) => i.aisle === a && i.need && !isBasic(i))]).filter(([, l]) => l.length);
     buy.home = all.filter((i) => !i.need);
+    buy.basics = all.filter((i) => i.need && isBasic(i));
     return buy;
   }
 
@@ -239,6 +243,8 @@ ${RULES}` }], MEAL);
     $("wkStock").textContent = `Put ${ticked.length} ticked item${ticked.length === 1 ? "" : "s"} in my kitchen`;
     const home = groups.home.length ? [el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: "Already in your kitchen" }),
       ...groups.home.map((i) => el("div", { className: "gitem have" }, [el("span", { textContent: `${i.name} (${i.haveTxt})` })]))])] : [];
+    if (groups.basics.length) home.unshift(el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: "Basics you probably have (not priced)" }),
+      el("div", { className: "gitem have" }, [el("span", { textContent: groups.basics.map((i) => i.name).join(", ") })])]));
     $("wkGro").replaceChildren(...groups.map(([a, l]) => el("div", { className: "aisle" }, [el("div", { className: "aname", textContent: a }), ...l.map((i, n) => {
       const id = "wg" + a.replace(/\W/g, "") + n, k = i.key;
       const cb = el("input", { type: "checkbox", id, checked: checked.has(k) });
