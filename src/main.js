@@ -145,17 +145,31 @@ $("camBtn").addEventListener("click", () => $("cam").click());
 $("libBtn").addEventListener("click", () => $("lib").click());
 
 // ---------- Claude
-async function ask(content, schema) {
+// opts.onText streams the answer (long answers like the week plan): progress can be shown, and
+// if nothing arrives for 2 minutes the request is stopped with a clear message instead of hanging.
+async function ask(content, schema, opts = {}) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const res = await client.beta.messages.create({
+  const params = {
     model: MODEL,
-    max_tokens: 16000,
+    max_tokens: opts.maxTokens || 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     output_config: { effort: "low", format: { type: "json_schema", schema } },
     system: "You are a warm, practical nutrition coach and a careful nutritionist. You never moralise about food. You don't give medical advice.",
     messages: [{ role: "user", content }],
-  });
+  };
+  let res;
+  if (opts.onText) {
+    const stream = client.beta.messages.stream(params);
+    let timer, stalled = false;
+    const poke = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; stream.abort(); }, 120000); };
+    poke();
+    stream.on("text", (_, snap) => { poke(); opts.onText(snap); });
+    stream.on("thinking", poke);
+    try { res = await stream.finalMessage(); }
+    catch (e) { if (stalled) throw new Error("Claude stopped responding. Check your connection, keep the app open, and try again."); throw e; }
+    finally { clearTimeout(timer); }
+  } else res = await client.beta.messages.create(params);
   if (res.stop_reason === "refusal") throw new Error("Claude declined this request.");
   if (res.stop_reason === "max_tokens") throw new Error("The answer was cut off. Try again.");
   return JSON.parse(res.content.filter((b) => b.type === "text").map((b) => b.text).join(""));

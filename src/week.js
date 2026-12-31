@@ -68,7 +68,8 @@ image_query: the plain English name of the dish type as a Wikipedia article woul
   async function makeWeek() {
     const st = startDate(), days = [...Array(7)].map((_, i) => { const x = new Date(st); x.setDate(x.getDate() + i); return x; });
     const hh = household();
-    $("wkGo").disabled = true; status("Planning your week… this takes about a minute.");
+    const total = 7 * ws.slots.size;
+    $("wkGo").disabled = true; status("Planning your week… this takes a few minutes. Keep the app open.");
     try {
       const v = await ask([{ type: "text", text: `Plan 7 days of meals for this person, one day after the other, like a good meal-planning app.
 ${profileLine()}
@@ -80,8 +81,11 @@ Planned meals should cover about ${ws.slots.has("Snack") ? "95" : ws.slots.size 
 Variety: no dinner twice in the week unless it's a leftover, mix proteins, lots of vegetables, simple realistic breakfasts that can repeat 2 or 3 times.
 ${ws.leftovers ? `Cook once, eat twice: for 2 or 3 dinners, plan the next day's lunch as leftovers of it. A leftover meal has the same name, leftover true and no ingredients; the original dinner's ingredients then cover both meals.` : "No leftovers: every meal has its own ingredients, leftover false."}
 ${RULES}
-tips: 2 short practical tips for this week (prep ahead, what to batch cook).
-Return exactly 7 days.` }], WEEK);
+description: one short sentence. tips: 2 short practical tips for this week (prep ahead, what to batch cook).
+Return exactly 7 days.` }], WEEK, {
+        maxTokens: 32000,
+        onText: (t) => { const n = (t.match(/"slot"/g) || []).length; status(n ? `Planning your week… ${Math.min(n, total)} of ${total} meals written. Keep the app open.` : "Planning your week… Claude is thinking. Keep the app open."); },
+      });
       const out = (v.days || []).slice(0, 7).map((dd, i) => ({ date: keyOf(days[i]), meals: (dd.meals || []).map(clean) }));
       week = { created: Date.now(), days: out, tips: (v.tips || []).slice(0, 3).map(String), checked: [],
         partner: hh.q ? { name: hh.q.name, f: hh.f, kcal: hh.q.kcal } : null, servings: hh.q ? 0 : prefs.servings() };
