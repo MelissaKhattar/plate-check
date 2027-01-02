@@ -352,6 +352,11 @@ nav .tab{font-size:12px}
    <div class="status" id="wkStatus" hidden></div>
    <div id="wkView" hidden>
     <div class="servrow" style="margin-top:6px"><h2 id="wkTitle" style="margin:8px 0"></h2><button class="btn sec" id="wkNew" type="button" style="flex:none;width:auto">New plan</button></div>
+    <div class="card" style="padding-top:12px">
+      <label for="wkAdj" style="margin-top:0">Adjust the week</label>
+      <input type="text" id="wkAdj" placeholder="e.g. no fish, lighter lunches, pasta on Friday">
+      <div class="row"><button class="btn soft" id="wkAdjGo" type="button">Adjust plan</button></div>
+    </div>
     <div class="wdays" id="wkDays"></div>
     <div class="card">
       <h3 id="wkDayHead" style="margin-bottom:2px"></h3>
@@ -561,6 +566,6 @@ window.addEventListener("error", function (e) {
   document.body.appendChild(d);
 });
 </script>
-<script src="app.js?v=eb9b8100"></script>
+<script src="app.js?v=e0373098"></script>
 </body>
 </html>

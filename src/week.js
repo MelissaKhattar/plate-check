@@ -107,6 +107,45 @@ Return exactly 7 days.` }], WEEK, {
     const P = week.partner;
     return { meals, kcal: src.kcal, protein: src.protein_g, partner: P ? { name: P.name, f: P.f } : null, others: P ? 0 : Math.max(0, (week.servings || 1) - 1) };
   }
+  // Adjust the whole week from one request: Claude returns only the meals that change
+  const ADJ = { type: "object", additionalProperties: false, required: ["changes", "summary"], properties: {
+    summary: { type: "string" },
+    changes: { type: "array", items: { type: "object", additionalProperties: false, required: ["day", "slot", "action", "meal"], properties: {
+      day: { type: "integer" }, slot: { type: "string", enum: ["Breakfast", "Lunch", "Dinner", "Snack"] }, action: { type: "string", enum: ["replace", "remove"] }, meal: MEAL } } } } };
+  async function adjustWeek(wish) {
+    const plan = week.days.map((x, di) => `Day ${di} (${fromKey(x.date).toLocaleDateString("en-GB", { weekday: "long" })}, target ${targetFor(x.date)} kcal): ` +
+      x.meals.map((m) => `${m.slot}: ${m.name}${m.leftover ? " (leftovers)" : ""}, ${m.kcal} kcal, ${m.protein_g} g protein${m.eatenId ? " [already eaten, don't change]" : ""}`).join("; ")).join("\n");
+    $("wkAdjGo").disabled = true; status("Adjusting your week…");
+    try {
+      const v = await ask([{ type: "text", text: `This is their current week plan:\n${plan}\n
+They want this changed: "${wish}"
+Change only the meals this request affects and keep everything else. For each changed meal return day (the number), slot, action "replace" with the full new meal, or "remove" (then meal can repeat the old name with empty ingredients). Keep calories and protein close to the old meal unless they asked otherwise. Never change meals marked already eaten.
+If you replace a dinner whose leftovers are eaten the next day, its ingredients must cover both, and also return that leftover meal with leftover true and no ingredients. A new leftover meal must have the same name as the dinner it comes from.
+${profileLine()}
+${cookText()} ${prefs.text()} At most ${ws.time} to cook on a weeknight.
+${RULES}
+summary: one sentence saying what you changed.` }], ADJ, { onText: (t) => { const n = (t.match(/"slot"/g) || []).length; status(n ? `Adjusting your week… ${n} meal${n === 1 ? "" : "s"} changed so far.` : "Adjusting your week…"); } });
+      let n = 0;
+      for (const c of v.changes || []) {
+        const day = week.days[c.day]; if (!day) continue;
+        const mi = day.meals.findIndex((m) => m.slot === c.slot && !m.eatenId);
+        if (c.action === "remove") { if (mi >= 0) { removeMeal(c.day, mi); n++; } continue; }
+        const nm = clean(c.meal); nm.slot = c.slot;
+        const old = mi >= 0 ? day.meals[mi] : null;
+        if (old && !old.leftover && !nm.leftover && old.name !== nm.name)
+          week.days.forEach((x) => x.meals.forEach((y, j) => { if (y.leftover && y.name === old.name && !y.eatenId) x.meals[j] = { ...nm, slot: y.slot, leftover: true, ingredients: [] }; }));
+        if (mi >= 0) day.meals[mi] = nm; else day.meals.push(nm);
+        n++;
+      }
+      store.set("pc-week", week); render();
+      status(n ? String(v.summary || `Changed ${n} meals.`) : "Claude didn't find anything to change. Try saying it differently.");
+      if (n) $("wkAdj").value = "";
+    } catch (err) { status(friendlyError(err), true); }
+    finally { $("wkAdjGo").disabled = false; }
+  }
+  $("wkAdjGo").addEventListener("click", () => { const w = $("wkAdj").value.trim(); if (w && week) adjustWeek(w.slice(0, 400)); else $("wkAdj").focus(); });
+  $("wkAdj").addEventListener("keydown", (e) => { if (e.key === "Enter") $("wkAdjGo").click(); });
+
   // Replace one meal: a fresh idea (Swap), or the same meal changed the way she asked.
   async function replaceMeal(di, mi, wish) {
     const day = week.days[di], old = day.meals[mi];
