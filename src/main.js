@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { initPlanner } from "./planner.js";
 import { initKitchen } from "./kitchen.js";
+import { initReceipts } from "./receipts.js";
 
 const MODEL = "claude-opus-5-5";
 const $ = (id) => document.getElementById(id);
@@ -680,7 +681,7 @@ function backupInfo() {
     (last ? "Last backup " + new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + "." : "Never backed up.");
 }
 async function backup() {
-  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, profile2, stock: kitchen.all(), goalOverride, burned, recipes: planner.getSaved(), meals });
+  const data = JSON.stringify({ app: "plate-check", version: 4, exported: new Date().toISOString(), profile, profile2, stock: kitchen.all(), receipts: receipts.all(), goalOverride, burned, recipes: planner.getSaved(), meals });
   const name = "plate-check-backup-" + dayKey(new Date()) + ".json";
   const file = new File([data], name, { type: "application/json" });
   try {
@@ -723,6 +724,7 @@ $("restoreFile").addEventListener("change", async (e) => {
       for (const k of ["age", "height", "weight", "act", "own"]) if (d.profile2[k] !== "" && isFinite(+d.profile2[k])) p[k] = +d.profile2[k];
       profile2 = p; store.set("pc-profile2", profile2); syncP2();
     }
+    if (Array.isArray(d.receipts)) receipts.merge(d.receipts.slice(0, 2000));
     if (Array.isArray(d.stock) && d.stock.length && !kitchen.all().length) kitchen.replace(d.stock.slice(0, 300));
     if (d.burned && typeof d.burned === "object") { for (const [k, v] of Object.entries(d.burned)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(+v) && burned[k] === undefined) burned[k] = r0(v); store.set("pc-burn", burned); }
     if (Array.isArray(d.recipes) && d.recipes.length) {
@@ -741,9 +743,11 @@ $("restoreFile").addEventListener("change", async (e) => {
 const kitchen = initKitchen({ $, el, r0, ask, friendlyError, store, decodeSmall, toJpeg });
 const stockRow = () => { $("fromStockRow").hidden = !kitchen.all().length; };
 kitchen.onChange(stockRow); stockRow();
+const receipts = initReceipts({ $, el, ask, friendlyError, store, decodeSmall, toJpeg, kitchen,
+  AISLES: ["Produce", "Meat & fish", "Dairy & eggs", "Bakery", "Pantry", "Spices & sauces", "Frozen", "Other"] });
 
 // ---------- planner
-const planner = initPlanner({ kitchen,
+const planner = initPlanner({ kitchen, receipts,
   $, el, r0, ask, friendlyError, profileLine, store, show,
   remainingToday: () => target() - dayTotals(dayKey(new Date())).k,
   targetFor: (k) => target(k),

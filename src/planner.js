@@ -292,10 +292,10 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   // ---------- modes: weekly plan or a single dish
   const mode = (m) => {
     $("segWeek").setAttribute("aria-pressed", String(m === "week")); $("segFind").setAttribute("aria-pressed", String(m === "find"));
-    $("segKitchen").setAttribute("aria-pressed", String(m === "kitchen"));
-    $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find"; $("kiMode").hidden = m !== "kitchen";
-    $("prefsCard").hidden = m === "kitchen";
-    if (m !== "kitchen") $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
+    $("segKitchen").setAttribute("aria-pressed", String(m === "kitchen")); $("segPrices").setAttribute("aria-pressed", String(m === "prices"));
+    $("wkMode").hidden = m !== "week"; $("findMode").hidden = m !== "find"; $("kiMode").hidden = m !== "kitchen"; $("prMode").hidden = m !== "prices";
+    $("prefsCard").hidden = m === "kitchen" || m === "prices";
+    if (m === "week" || m === "find") $(m === "week" ? "wkPrefsSlot" : "findPrefsSlot").append($("prefsCard"));
     if (m === "week" && wk) wk.render();
     servRowSync();
     store.set("pc-planmode", m);
@@ -303,6 +303,7 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   $("segWeek").addEventListener("click", () => mode("week"));
   $("segFind").addEventListener("click", () => mode("find"));
   $("segKitchen").addEventListener("click", () => mode("kitchen"));
+  $("segPrices").addEventListener("click", () => mode("prices"));
   const AISLES_ALL = AISLES;
   // in the week plan with two people, portions come from both targets, so the people stepper is hidden
   let wk = null;
@@ -310,7 +311,7 @@ tips: 1 to 3 short tips (make ahead, swaps, how to make it lighter or higher in 
   wk = initWeek({ $, el, r0, ask, friendlyError, profileLine, store, targetFor, picture, prefs, AISLES: AISLES_ALL,
     baseTarget: d.baseTarget, partner: d.partner, onWho: () => servRowSync(),
     openRecipe: (x) => openRecipe(x),
-    hasMeal: d.hasMeal, kitchen,
+    hasMeal: d.hasMeal, kitchen, receipts: d.receipts,
     logPlanned: (m) => logServing({ name: m.name, nutrition_per_serving: { kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g } }, m.image_query),
   });
   mode(store.get("pc-planmode", "week"));

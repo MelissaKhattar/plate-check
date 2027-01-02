@@ -202,7 +202,7 @@ nav .tab{font-size:12px}
 .picked{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;background:var(--grnL);border-radius:14px;padding:6px 6px 6px 12px;margin-top:10px}
 .picked .n{font-weight:700;font-size:15px}
 .picked .stepper{gap:6px;font-size:14px}.picked .btn.step{width:36px;min-height:36px;font-size:18px}
-.seg{display:grid;grid-template-columns:1fr 1fr 1fr;background:#e6ede4;border-radius:14px;padding:4px;margin-top:8px}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e6ede4;border-radius:14px;padding:4px;margin-top:8px}
 .seg button{all:unset;text-align:center;padding:11px 0;border-radius:11px;font-weight:700;color:var(--mut);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #1f2d2722}
 .wdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
@@ -231,6 +231,12 @@ nav .tab{font-size:12px}
 .plate b{font:700 22px Outfit,sans-serif;color:var(--grnD)}.plate span{font-size:13px;color:var(--mut)}
 .cost{background:var(--pchL);border-radius:14px;padding:10px 12px;margin-top:10px;font-size:14px}.cost b{font:700 20px Outfit,sans-serif}
 .gprice{float:right;color:var(--mut);font-size:13px}
+.prline{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.prsub{font-size:12px;color:var(--mut)}
+.pritem{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:10px;width:100%;padding:8px 0;border-top:1px solid var(--line)}
+.pchg{display:block;font-size:12px;font-weight:700}.pchg.up{color:#c0462f}.pchg.down{color:var(--grnD)}
+.prhist{font-size:13px;color:var(--mut);padding:0 0 8px 10px}
+#prRevMeta select,#prRevMeta input{min-height:44px}
 .wslot{font-size:12px;font-weight:700;color:var(--grnD);text-transform:none}
 .gro summary{cursor:pointer;list-style:none}.gro summary::-webkit-details-marker{display:none}
 .gro summary::after{content:"▾";float:right;color:var(--mut)}
@@ -329,7 +335,7 @@ nav .tab{font-size:12px}
 <!-- ================= PLAN ================= -->
 <section id="v-plan" hidden>
  <div id="plMain">
-  <div class="seg" role="tablist"><button type="button" id="segWeek" aria-pressed="true">My week</button><button type="button" id="segFind" aria-pressed="false">Find a dish</button><button type="button" id="segKitchen" aria-pressed="false">Kitchen</button></div>
+  <div class="seg" role="tablist"><button type="button" id="segWeek" aria-pressed="true">Week</button><button type="button" id="segFind" aria-pressed="false">Dishes</button><button type="button" id="segKitchen" aria-pressed="false">Kitchen</button><button type="button" id="segPrices" aria-pressed="false">Prices</button></div>
 
   <div id="wkMode">
    <div id="wkSetup">
@@ -425,6 +431,34 @@ nav .tab{font-size:12px}
     <p class="fine" style="margin:10px 0 0">Amounts are estimates. Fix any number by tapping it. Cooking a planned meal takes its ingredients off this list.</p>
     <div class="row"><button class="btn sec" id="kiClear" type="button">Empty the list</button></div>
    </div>
+  </div>
+
+  <div id="prMode" hidden>
+   <div class="card">
+    <h3>Add a receipt</h3>
+    <p class="explain" style="margin-top:0">Take a photo of your receipt from Nettorama, Albert Heijn or the butcher. Long receipt? Use up to 3 photos. The app keeps the prices, not the photos, so you can see how prices move over the year.</p>
+    <div id="prShots" class="extras"></div>
+    <div class="row"><button class="btn soft" id="prCamBtn" type="button">Take photo</button><button class="btn sec" id="prLibBtn" type="button">Choose photos</button></div>
+    <input type="file" id="prCam" accept="image/*" capture="environment"><input type="file" id="prLib" accept="image/*" multiple>
+    <div class="row"><button class="btn pri big" id="prGo" type="button" disabled>Read receipt</button></div>
+   </div>
+   <div class="status" id="prStatus" hidden></div>
+   <div class="card" id="prReview" hidden>
+    <h3 id="prRevTitle"></h3><div id="prRevMeta"></div>
+    <p class="explain" id="prRevInfo"></p>
+    <div id="prRevList"></div>
+    <label class="gitem" style="margin-top:8px"><input type="checkbox" id="prToStock" checked><span>Put the food in my kitchen stock</span></label>
+    <div class="row"><button class="btn pri big" id="prSave" type="button">Save receipt</button></div>
+    <div class="row"><button class="btn sec" id="prDiscard" type="button">Discard</button></div>
+   </div>
+   <div id="prAlerts"></div>
+   <div class="card">
+    <div class="servrow"><h3 style="margin:0">Prices you paid</h3><span class="explain" id="prCount" style="margin:0"></span></div>
+    <p class="explain" id="prEmpty">No receipts yet. Your first receipt starts the price history.</p>
+    <input type="text" id="prSearch" placeholder="Search, e.g. chicken" style="margin-top:8px">
+    <div id="prList"></div>
+   </div>
+   <div class="card"><h3>Receipts</h3><div id="prReceipts"></div></div>
   </div>
 
   <div class="card" id="prefsCard">
@@ -566,6 +600,6 @@ window.addEventListener("error", function (e) {
   document.body.appendChild(d);
 });
 </script>
-<script src="app.js?v=e0373098"></script>
+<script src="app.js?v=e5f6bfd3"></script>
 </body>
 </html>

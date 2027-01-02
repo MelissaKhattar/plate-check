@@ -1,6 +1,6 @@
 // Weekly meal plan: 7 days of meals that fit the daily targets, with one combined grocery list.
 export function initWeek(d) {
-  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho, hasMeal, kitchen } = d;
+  const { $, el, r0, ask, friendlyError, profileLine, store, targetFor, logPlanned, openRecipe, picture, prefs, AISLES, baseTarget, partner, onWho, hasMeal, kitchen, receipts } = d;
   const pad = (n) => String(n).padStart(2, "0");
   const keyOf = (dt) => dt.getFullYear() + "-" + pad(dt.getMonth() + 1) + "-" + pad(dt.getDate());
   const fromKey = (k) => { const [y, m, dd] = k.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -292,7 +292,7 @@ ${RULES}` }], MEAL);
       const id = "wg" + a.replace(/\W/g, "") + n, k = i.key;
       const cb = el("input", { type: "checkbox", id, checked: checked.has(k) });
       cb.addEventListener("change", () => { cb.checked ? checked.add(k) : checked.delete(k); week.checked = [...checked]; store.set("pc-week", week); render(); });
-      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") }), priceOf(i) ? el("span", { className: "gprice", textContent: priceOf(i).lo === priceOf(i).hi ? "€" + priceOf(i).lo.toFixed(2) : "€" + priceOf(i).lo.toFixed(2) + "–" + priceOf(i).hi.toFixed(2) }) : ""]);
+      return el("label", { className: "gitem", htmlFor: id, title: [...i.uses].join(", ") }, [cb, el("span", { textContent: gline(i) + (i.note ? " · " + i.note : "") }), priceOf(i) ? el("span", { className: "gprice", textContent: priceOf(i).lo === priceOf(i).hi ? "€" + priceOf(i).lo.toFixed(2) : "€" + priceOf(i).lo.toFixed(2) + "–" + priceOf(i).hi.toFixed(2) + "", title: priceOf(i).src === "receipt" ? "From your receipts" : "Estimate" }) : ""]);
     })])), ...home);
   }
   $("wkCopy").addEventListener("click", async () => {
@@ -305,6 +305,8 @@ ${RULES}` }], MEAL);
   const PRICES = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "object", additionalProperties: false,
     required: ["id", "pack", "nettorama_eur", "ah_eur"], properties: { id: { type: "integer" }, pack: { type: "string" }, nettorama_eur: { type: "number" }, ah_eur: { type: "number" } } } } } };
   function priceOf(i) {
+    const r = receipts.priceFor(i.name, i.amount, kitchen.unitOf(i.amount, i.unit)[1]);
+    if (r) return { ...r, src: "receipt" };
     const p = week && week.prices && week.prices[i.key];
     return p && p.amt && p.lo !== undefined && Math.abs(p.amt - i.amount) / Math.max(i.amount, 1) < 0.25 ? p : null;
   }
@@ -313,8 +315,10 @@ ${RULES}` }], MEAL);
     $("wkCost").hidden = !priced.length;
     if (!priced.length) { $("wkPrice").textContent = "Estimate cost"; $("wkPrice").hidden = !items.length; return; }
     const lo = priced.reduce((a, i) => a + priceOf(i).lo, 0), hi = priced.reduce((a, i) => a + priceOf(i).hi, 0), missing = items.length - priced.length;
+    const fromR = priced.filter((i) => priceOf(i).src === "receipt").length;
     $("wkCost").replaceChildren(el("b", { textContent: Math.round(lo) === Math.round(hi) ? "≈ €" + Math.round(lo) : `≈ €${Math.round(lo)} to €${Math.round(hi)}` }),
-      document.createTextNode(` for ${priced.length} items: the low number if you buy at Nettorama, the high one at Albert Heijn, with meat at butcher prices${missing ? `. ${missing} not priced yet` : ""}. These are Claude's estimates of typical prices, not looked up in the shops today, so offers and price changes aren't included.`));
+      document.createTextNode(` for ${priced.length} items: the low number if you buy at Nettorama, the high one at Albert Heijn, with meat at butcher prices${missing ? `. ${missing} not priced yet` : ""}. ` +
+        (fromR ? `${fromR} of ${priced.length} prices come from your own receipts; ` : "") + (fromR === priced.length ? "no estimates." : `the ${fromR ? "rest are" : "prices are"} Claude's estimates of typical prices, not looked up in the shops today.`)));
     $("wkPrice").textContent = missing ? `Price ${missing} new item${missing === 1 ? "" : "s"}` : "Estimate cost";
     $("wkPrice").hidden = !missing;
   }
@@ -326,6 +330,7 @@ ${RULES}` }], MEAL);
       const v = await ask([{ type: "text", text: `Estimate what these groceries cost in Utrecht, the Netherlands, in euros, at regular prices (no offers). The person shops at Nettorama (budget supermarket) and Albert Heijn, and buys meat at an Arab (halal) butcher.
 For each item give two prices for the smallest usual pack or packs needed to get that amount (whole packs; loose produce by weight or piece): nettorama_eur at Nettorama, ah_eur at Albert Heijn. For fresh meat and poultry, use typical halal butcher prices for both. Name the pack.
 ${todo.map((i, n) => `${n}. ${gline(i)}`).join("\n")}
+${receipts.knownText(todo.map((i) => i.name)) ? "What they actually paid recently (use this to judge their prices): " + receipts.knownText(todo.map((i) => i.name)) + "." : ""}
 Return one entry per id.` }], PRICES);
       week.prices = week.prices || {};
       for (const x of v.items || []) { const i = todo[x.id]; if (i && +x.nettorama_eur >= 0 && +x.ah_eur >= 0) week.prices[i.key] = { lo: Math.round(Math.min(+x.nettorama_eur, +x.ah_eur) * 100) / 100, hi: Math.round(Math.max(+x.nettorama_eur, +x.ah_eur) * 100) / 100, pack: String(x.pack || "").slice(0, 40), amt: i.amount }; }
@@ -348,6 +353,7 @@ Return one entry per id.` }], PRICES);
   $("wkGo").addEventListener("click", makeWeek);
   $("wkNew").addEventListener("click", () => { if (confirm("Start a new week plan? The current one will be replaced.")) { week = null; store.set("pc-week", null); render(); } });
   kitchen.onChange(() => { if (week && !$("wkView").hidden) render(); });
+  receipts.onChange(() => { if (week && !$("wkView").hidden) render(); });
   render();
   return { get: () => week, render, both, partnerChanged: whoSync };
 }
